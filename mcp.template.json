@@ -1,0 +1,17 @@
+{
+  "mcpServers": {
+    "jlcpcb": {
+      "command": "npx",
+      "args": ["-y", "@jlcpcb/mcp@latest"],
+      "description": "Search JLCPCB/LCSC official parts library (Basic/Extended, live stock, pricing, datasheet URLs)"
+    },
+    "kicad": {
+      "command": "node",
+      "args": ["<PATH_TO_KICAD_MCP_SERVER>/dist/index.js"],
+      "env": {
+        "KICAD_PATH": "<PATH_TO_KICAD_BIN_DIR>"
+      },
+      "description": "Control local KiCad 10 via IPC API and CLI. Replace placeholders with your local installation paths."
+    }
+  }
+}

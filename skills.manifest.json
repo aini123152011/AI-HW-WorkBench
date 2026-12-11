@@ -1,0 +1,89 @@
+{
+  "schemaVersion": "1.0",
+  "description": "Portable dependency manifest for ai-hw-workbench.",
+  "skills": [
+    {
+      "name": "hw-product-flow",
+      "required": true,
+      "sourceType": "local",
+      "path": "skills/hw-product-flow",
+      "description": "End-to-end 6-stage hardware product SOP, 3 human gates, visual audit loop, and independent blind audit protocol."
+    },
+    {
+      "name": "pcb-layout-design",
+      "required": false,
+      "sourceType": "git-single",
+      "repo": "https://github.com/zhbi98/pcb-layout-design.git",
+      "branch": "main",
+      "description": "PCB layout, routing, copper pour, and pre-fab review methodology."
+    },
+    {
+      "name": "kicad-happy",
+      "required": false,
+      "sourceType": "git-multi",
+      "repo": "https://github.com/aklofas/kicad-happy.git",
+      "branch": "main",
+      "skillsSubdir": "skills",
+      "description": "11 KiCad/EMC/SPICE/BOM/distributor analysis skills (bom, datasheets, digikey, element14, emc, jlcpcb, kicad, lcsc, mouser, pcbway, spice)."
+    },
+    {
+      "name": "easyeda-api",
+      "required": false,
+      "sourceType": "github-release-zip",
+      "url": "https://github.com/easyeda/easyeda-api-skill/releases/latest/download/easyeda-api-skill.zip",
+      "extractDirName": "easyeda-api",
+      "postInstall": "npm install --omit=dev",
+      "description": "Official EasyEDA Pro API reference and WebSocket bridge skill."
+    },
+    {
+      "name": "easyeda-agent",
+      "required": false,
+      "sourceType": "external-installer",
+      "homepage": "https://github.com/zhoushoujianwork/easyeda-agent",
+      "installWindows": "irm https://raw.githubusercontent.com/zhoushoujianwork/easyeda-agent/main/install.ps1 | iex",
+      "installPosix": "curl -fsSL https://raw.githubusercontent.com/zhoushoujianwork/easyeda-agent/main/install.sh | bash",
+      "description": "EasyEDA Pro live CLI, daemon, extension connector, and version-locked skill (installed via upstream installer so CLI and skill stay in sync)."
+    }
+  ],
+  "mcpServers": [
+    {
+      "name": "jlcpcb",
+      "package": "@jlcpcb/mcp",
+      "install": "npx -y @jlcpcb/mcp@latest",
+      "description": "JLCPCB/LCSC official component search (Basic/Extended, live stock, datasheets)."
+    },
+    {
+      "name": "kicad",
+      "repo": "https://github.com/mixelpixx/KiCAD-MCP-Server",
+      "build": "git clone https://github.com/mixelpixx/KiCAD-MCP-Server && cd KiCAD-MCP-Server && npm install && npm run build",
+      "description": "KiCad IPC API & CLI MCP server."
+    }
+  ],
+  "software": [
+    {
+      "name": "KiCad",
+      "recommended": "10.x (enable Preferences -> API)",
+      "url": "https://www.kicad.org/download/"
+    },
+    {
+      "name": "EasyEDA Pro",
+      "recommended": "V4 4.1.60+ with easyeda-agent-connector extension",
+      "url": "https://pro.lceda.cn/download/"
+    },
+    {
+      "name": "Ngspice",
+      "recommended": "47+ (add bin directory to PATH)",
+      "url": "https://ngspice.sourceforge.io/download.html"
+    },
+    {
+      "name": "Node.js",
+      "recommended": "20+",
+      "url": "https://nodejs.org/"
+    },
+    {
+      "name": "Python + Pillow",
+      "recommended": "3.10+ with Pillow (pip install pillow) for PCB visual rendering",
+      "url": "https://www.python.org/"
+    }
+  ]
+}
