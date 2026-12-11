@@ -16,6 +16,7 @@
     "AGENTS.md",
     "LICENSE",
     "README.md",
+    "assets/",
     "bin/",
     "hw.py",
     "install.py",

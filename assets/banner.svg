@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 240" width="960" height="240" role="img" aria-label="FabLoom Banner">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0b131a"/>
+      <stop offset="55%" stop-color="#0f2220"/>
+      <stop offset="100%" stop-color="#0b151e"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#34d399"/>
+      <stop offset="50%" stop-color="#fbbf24"/>
+      <stop offset="100%" stop-color="#38bdf8"/>
+    </linearGradient>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#1e3a34" stroke-width="0.6" stroke-opacity="0.45"/>
+    </pattern>
+  </defs>
+
+  <!-- Outer Card -->
+  <rect x="2" y="2" width="956" height="236" rx="18" fill="url(#bg)" stroke="#234e43" stroke-width="2"/>
+  <rect x="2" y="2" width="956" height="236" rx="18" fill="url(#grid)"/>
+
+  <!-- Decorative 45-degree PCB Traces (Left) -->
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <polyline points="0,64 46,64 78,96 128,96" stroke="#10b981" stroke-opacity="0.45" stroke-width="2.5"/>
+    <polyline points="0,88 34,88 66,120 112,120" stroke="#fbbf24" stroke-opacity="0.4" stroke-width="2.5"/>
+    <polyline points="0,168 52,168 84,136 124,136" stroke="#38bdf8" stroke-opacity="0.38" stroke-width="2.5"/>
+    <circle cx="128" cy="96" r="4.5" fill="#0b131a" stroke="#10b981" stroke-width="2.2"/>
+    <circle cx="112" cy="120" r="4.5" fill="#0b131a" stroke="#fbbf24" stroke-width="2.2"/>
+    <circle cx="124" cy="136" r="4.5" fill="#0b131a" stroke="#38bdf8" stroke-width="2.2"/>
+  </g>
+
+  <!-- Decorative 45-degree PCB Traces (Right) -->
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <polyline points="960,64 914,64 882,96 832,96" stroke="#38bdf8" stroke-opacity="0.45" stroke-width="2.5"/>
+    <polyline points="960,88 926,88 894,120 848,120" stroke="#fbbf24" stroke-opacity="0.4" stroke-width="2.5"/>
+    <polyline points="960,168 908,168 876,136 836,136" stroke="#10b981" stroke-opacity="0.38" stroke-width="2.5"/>
+    <circle cx="832" cy="96" r="4.5" fill="#0b131a" stroke="#38bdf8" stroke-width="2.2"/>
+    <circle cx="848" cy="120" r="4.5" fill="#0b131a" stroke="#fbbf24" stroke-width="2.2"/>
+    <circle cx="836" cy="136" r="4.5" fill="#0b131a" stroke="#10b981" stroke-width="2.2"/>
+  </g>
+
+  <!-- IC / Loom Emblem -->
+  <g transform="translate(297, 44)">
+    <rect x="6" y="6" width="44" height="44" rx="9" fill="#0f2924" stroke="url(#accent)" stroke-width="2.4"/>
+    <!-- IC Gold Pads -->
+    <g fill="#fbbf24">
+      <rect x="15" y="0" width="4" height="6" rx="1"/>
+      <rect x="26" y="0" width="4" height="6" rx="1"/>
+      <rect x="37" y="0" width="4" height="6" rx="1"/>
+      <rect x="15" y="50" width="4" height="6" rx="1"/>
+      <rect x="26" y="50" width="4" height="6" rx="1"/>
+      <rect x="37" y="50" width="4" height="6" rx="1"/>
+      <rect x="0" y="15" width="6" height="4" rx="1"/>
+      <rect x="0" y="26" width="6" height="4" rx="1"/>
+      <rect x="0" y="37" width="6" height="4" rx="1"/>
+      <rect x="50" y="15" width="6" height="4" rx="1"/>
+      <rect x="50" y="26" width="6" height="4" rx="1"/>
+      <rect x="50" y="37" width="6" height="4" rx="1"/>
+    </g>
+    <!-- Weave Grid Inside IC -->
+    <path d="M16 22 H40 M16 34 H40" stroke="#34d399" stroke-width="2.4" stroke-linecap="round"/>
+    <path d="M22 16 V40 M34 16 V40" stroke="#38bdf8" stroke-width="2.4" stroke-linecap="round"/>
+    <circle cx="13" cy="13" r="2" fill="#fbbf24"/>
+  </g>
+
+  <!-- Title & Version Pill -->
+  <text x="369" y="86" fill="#f8fafc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="44" font-weight="800" letter-spacing="-0.8">FabLoom</text>
+  <rect x="593" y="58" width="70" height="26" rx="13" fill="#13382f" stroke="#34d399" stroke-width="1.3"/>
+  <text x="628" y="75" text-anchor="middle" fill="#6ee7b7" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="700">v0.3.0</text>
+
+  <!-- Subtitle -->
+  <text x="480" y="126" text-anchor="middle" fill="#cbd5e1" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="16.5" font-weight="500">
+    Weave Hardware PCB, Enclosure CAD, Embedded Firmware &amp; Companion Software
+  </text>
+  <text x="480" y="151" text-anchor="middle" fill="#94a3b8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="13.5">
+    契约驱动 · 双 EDA 协同 · 视觉与几何双重红线门禁 · AI 软硬一体全链路研发工作台
+  </text>
+
+  <!-- Four Discipline Pills -->
+  <g transform="translate(152, 176)" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="600">
+    <rect x="0" y="0" width="150" height="30" rx="8" fill="#112824" stroke="#10b981" stroke-opacity="0.6"/>
+    <text x="75" y="19" text-anchor="middle" fill="#6ee7b7">1. PCB &amp; Ngspice</text>
+
+    <rect x="166" y="0" width="154" height="30" rx="8" fill="#231f12" stroke="#fbbf24" stroke-opacity="0.6"/>
+    <text x="243" y="19" text-anchor="middle" fill="#fde68a">2. Parametric CAD</text>
+
+    <rect x="336" y="0" width="154" height="30" rx="8" fill="#102231" stroke="#38bdf8" stroke-opacity="0.6"/>
+    <text x="413" y="19" text-anchor="middle" fill="#7dd3fc">3. BSP &amp; Bring-Up</text>
+
+    <rect x="506" y="0" width="150" height="30" rx="8" fill="#1e1b2e" stroke="#a78bfa" stroke-opacity="0.6"/>
+    <text x="581" y="19" text-anchor="middle" fill="#c4b5fd">4. App &amp; HW Mock</text>
+  </g>
+</svg>
