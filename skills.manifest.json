@@ -1,13 +1,34 @@
 {
-  "schemaVersion": "1.0",
-  "description": "Portable dependency manifest for ai-hw-workbench.",
+  "schemaVersion": "2.0",
+  "description": "Portable dependency manifest for ai-hw-workbench (Hardware PCB + Enclosure CAD + Embedded Firmware + Companion Software).",
   "skills": [
     {
       "name": "hw-product-flow",
       "required": true,
       "sourceType": "local",
       "path": "skills/hw-product-flow",
-      "description": "End-to-end 6-stage hardware product SOP, 3 human gates, visual audit loop, and independent blind audit protocol."
+      "description": "Full-product orchestrator, Stage 0 contract freeze, 6-stage PCB SOP, visual audit loop, 5-domain blind audit, and lessons capture."
+    },
+    {
+      "name": "hw-enclosure-cad",
+      "required": true,
+      "sourceType": "local",
+      "path": "skills/hw-enclosure-cad",
+      "description": "Parametric mechanical enclosure design (CadQuery / OpenSCAD / FreeCAD) anchored to contracts/mechanical.json and PCB 3D STEP."
+    },
+    {
+      "name": "hw-firmware-bringup",
+      "required": true,
+      "sourceType": "local",
+      "path": "skills/hw-firmware-bringup",
+      "description": "Contract-driven embedded firmware (BSP/Drivers/App from contracts/pinmap.json), MCU hardware safety guardrails, and Bring-Up SOP."
+    },
+    {
+      "name": "hw-companion-app",
+      "required": true,
+      "sourceType": "local",
+      "path": "skills/hw-companion-app",
+      "description": "Protocol-driven companion software (CLI/Web/Desktop/Mobile) from contracts/protocol.md with hardware Mock simulator and E2E integration."
     },
     {
       "name": "pcb-layout-design",
@@ -56,32 +77,49 @@
       "name": "kicad",
       "repo": "https://github.com/mixelpixx/KiCAD-MCP-Server",
       "build": "git clone https://github.com/mixelpixx/KiCAD-MCP-Server && cd KiCAD-MCP-Server && npm install && npm run build",
-      "description": "KiCad IPC API & CLI MCP server."
+      "description": "KiCad IPC API & CLI MCP server (MIT open source)."
     }
   ],
   "software": [
     {
       "name": "KiCad",
+      "category": "hardware-eda",
       "recommended": "10.x (设置 -> 偏好设置 -> 插件 -> 启用 KiCad API / Preferences -> Plugins -> Enable KiCad API)",
       "url": "https://www.kicad.org/download/"
     },
     {
       "name": "EasyEDA Pro",
+      "category": "hardware-eda",
       "recommended": "V4 4.1.60+ with easyeda-agent-connector extension",
       "url": "https://pro.lceda.cn/download/"
     },
     {
       "name": "Ngspice",
-      "recommended": "47+ (add bin directory to PATH)",
+      "category": "simulation",
+      "recommended": "47+ (add bin directory to PATH or set NGSPICE_PATH)",
       "url": "https://ngspice.sourceforge.io/download.html"
     },
     {
+      "name": "CadQuery / OpenSCAD / FreeCAD",
+      "category": "enclosure-cad",
+      "recommended": "Parametric CAD for watertight STL/STEP enclosures (optional)",
+      "url": "https://openscad.org/"
+    },
+    {
+      "name": "PlatformIO / ESP-IDF / STM32CubeCLT",
+      "category": "firmware",
+      "recommended": "Embedded build & flashing toolchain matching target MCU (optional)",
+      "url": "https://platformio.org/"
+    },
+    {
       "name": "Node.js",
+      "category": "runtime",
       "recommended": "20+",
       "url": "https://nodejs.org/"
     },
     {
       "name": "Python + Pillow",
+      "category": "runtime",
       "recommended": "3.10+ with Pillow (pip install pillow) for PCB visual rendering",
       "url": "https://www.python.org/"
     }

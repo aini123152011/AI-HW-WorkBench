@@ -1,0 +1,43 @@
+{
+  "schemaVersion": "1.0",
+  "project": "<Project Name>",
+  "revision": "v1.0",
+  "mcu": {
+    "part": "<e.g. ESP32-S3-WROOM-1 / STM32F103C8T6>",
+    "package": "<e.g. Module / LQFP48>",
+    "vdd_v": 3.3,
+    "strapping_notes": [
+      "Record BOOT/EN/strapping pin pull-up or pull-down constraints here"
+    ]
+  },
+  "power_rails": [
+    { "net": "+5V", "voltage_v": 5.0, "max_current_ma": 500, "source": "USB-C VBUS" },
+    { "net": "+3V3", "voltage_v": 3.3, "max_current_ma": 500, "source": "U1 LDO/Buck" }
+  ],
+  "pins": [
+    {
+      "mcu_pin": "GPIO1",
+      "net": "LED_STATUS",
+      "direction": "OUTPUT",
+      "active_level": "HIGH",
+      "pull": "NONE",
+      "function": "Status indicator LED",
+      "firmware_macro": "PIN_LED_STATUS"
+    },
+    {
+      "mcu_pin": "GPIO8",
+      "net": "I2C_SDA",
+      "direction": "BIDIR",
+      "pull": "EXTERNAL_4K7",
+      "bus": "I2C0",
+      "bus_speed_hz": 400000,
+      "firmware_macro": "PIN_I2C0_SDA"
+    }
+  ],
+  "i2c_devices": [
+    { "designator": "U2", "part": "<Sensor MPN>", "address_7bit": "0x44", "bus": "I2C0" }
+  ],
+  "adc_channels": [
+    { "mcu_pin": "GPIO4", "net": "VBAT_ADC", "divider_ratio": 2.0, "vref_v": 3.3, "firmware_macro": "PIN_ADC_VBAT" }
+  ]
+}

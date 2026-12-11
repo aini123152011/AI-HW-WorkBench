@@ -1,128 +1,77 @@
 ---
 name: hw-product-flow
-description: End-to-end AI hardware and PCB product development SOP covering component sourcing, datasheet verification, KiCad/EasyEDA Pro schematic & PCB design, Ngspice simulation, visual audit loop, and independent read-only blind auditing. Trigger when starting a new hardware product, designing a PCB from scratch, auditing an existing board before fabrication, or coordinating multi-agent hardware design.
+description: Full-lifecycle hardware product orchestrator and PCB engineering SOP covering co-design contract freeze (spec, pinmap, mechanical, protocol), component sourcing, datasheet verification, KiCad/EasyEDA Pro schematic & PCB design, Ngspice simulation, visual audit loop, 5-domain independent blind audit, and lessons capture. Trigger when starting a complete hardware product or designing/auditing a PCB.
 ---
 
-# Hardware Product Development Flow (`hw-product-flow`)
+# Full-Product Orchestrator & Hardware PCB Flow (`hw-product-flow`)
 
-An agent-agnostic, end-to-end hardware product engineering workflow for **KiCad 10** and **EasyEDA Pro V4 (嘉立创 EDA 专业版)**.
+An agent-agnostic, cross-platform orchestrator for end-to-end physical products (**Hardware PCB + Enclosure CAD + Embedded Firmware + Companion Software**) and the complete PCB engineering SOP for **KiCad 10** and **EasyEDA Pro V4**.
 
-## Core Operating Principles
+## Architecture: 4 Orthogonal Skills + 3 Shared Contracts
 
-1. **Single-Writer EDA Lock (单写多读)**
-   - **Never allow two agents to mutate the same KiCad or EasyEDA document concurrently.** Concurrent writes corrupt coordinates, undo history, and trigger stale engine states (`staleRisk`).
-   - Run **1 EDA Writer Agent** alongside parallel **Read-Only Specialist Agents** (component/datasheet researcher, Ngspice simulator, independent blind auditor).
-2. **File-Based Handoffs (确定性文件交接)**
-   - Every stage persists artifacts into the 6-directory project layout created by `scripts/init_hw_project.py`:
-     - `spec.md` — Frozen requirements, power tree, mechanical limits, BOM table
-     - `datasheets/` — Downloaded official manufacturer PDFs
-     - `eda/` — EDA project files and read-only JSON dumps
-     - `sim/` — Ngspice `.cir` netlists and simulation logs
-     - `audit/` — Exported schematic/PCB PNGs and independent blind audit reports
-     - `production/` — Final Gerber ZIP, BOM CSV, CPL CSV, 3D STEP
-3. **Three Mandatory Human Approval Gates (三处人工卡口)**
-   - Pause and get user sign-off after **Stage 1 (Spec + BOM Freeze)**, **Stage 2 (Schematic + SPICE Freeze)**, and **Stage 3 (PCB + Visual Audit + Blind Audit before Fab)**.
+Every full-stack hardware product stays synchronized through **3 contract files** under `contracts/`:
+- `contracts/pinmap.json` — Hardware PCB ↔ Embedded Firmware (`hw-firmware-bringup`)
+- `contracts/mechanical.json` — Hardware PCB ↔ Mechanical Enclosure (`hw-enclosure-cad`)
+- `contracts/protocol.md` — Embedded Firmware ↔ Companion App/Web/Host (`hw-companion-app`)
+
+**Concurrency Rule (Single-Writer EDA Lock):**
+- Never allow two agents to edit the same KiCad or EasyEDA document simultaneously.
+- Once Stage 0 freezes `spec.md` + `contracts/`, 4 disciplines CAN execute safely in parallel in separate folders: `hardware/` (1 EDA writer), `firmware/`, `software/`, and `enclosure/` (once PCB dimensions/`board.step` are finalized).
 
 ---
 
-## 6-Stage End-to-End SOP
+## Stage 0: Co-Design Alignment & Contract Freeze
+1. Initialize the workspace via `python3 hw.py new <path> --embed-skill` (or `init_hw_project.py`).
+2. **Adaptive Discovery (only when user requirements are incomplete)**: Ask concise, high-signal hardware/firmware questions (1–2 per turn) covering only the missing boundaries:
+   - Input supply & worst-case voltage drop (e.g., USB cable droop or Li-ion `3.0–4.2V`)
+   - Continuous vs peak current (e.g., Wi-Fi/BLE TX bursts) & enclosure thermal environment
+   - Target PCB size, mounting holes, connector faces, and component height limits
+   - Protection & compliance needs (ESD, reverse-polarity, fuse, battery NTC/protection)
+   - Assembly method (hand-solder `0805` vs JLCPCB Economic SMT `0603`/`0805` Basic Parts) & BOM budget
+   - MCU/firmware framework & companion software/protocol needs
+3. Present 2–3 viable architecture/chip trade-offs when choices are non-obvious.
+4. Freeze **`spec.md`** + **`contracts/pinmap.json`** + **`contracts/mechanical.json`** + **`contracts/protocol.md`** + verified BOM (checking live JLCPCB Basic Part stock & downloading official PDF datasheets into `datasheets/`).
+5. **GATE 1 — STOP & CONFIRM** before schematic entry.
 
-### Stage 1: Requirements, Sourcing & Datasheet Verification
-1. Initialize the workspace via `scripts/init_hw_project.py` (if starting fresh) and populate `spec.md` using `templates/spec.template.md`.
-2. Clarify any missing hard constraints upfront: input voltage/current, output rails & peak/continuous load, board size/thickness/layers, mounting holes, edge connector orientation, hand-solder (`0805`) vs JLCPCB Economic SMT (`0603`/`0805` Basic Parts), and target BOM cost.
-3. Search real parts via `@jlcpcb/mcp` (`component_search`) or LCSC/DigiKey tools:
-   - Prefer **JLCPCB Basic Parts** with healthy live stock for all SMD components.
-   - Flag through-hole headers/connectors if they are Extended parts (recommend leaving unpopulated for hand-soldering on Economic PCBA).
-4. **Download official manufacturer PDF datasheets** into `datasheets/` for every IC, LED, MOSFET, and connector. Extract and verify:
-   - Exact physical pinout (top view) & polarity markers
-   - Input/output voltage limits, dropout voltage, quiescent current
-   - Output capacitor **capacitance & ESR stability window** (e.g., AMS1117 requires tantalum or series damping resistor `0.47–1Ω` with MLCC!)
-   - Thermal resistance `RθJA` / `RθJC` & max `Tj`, and preliminary max continuous load current
-   - Mechanical pin diagonal vs recommended PCB drill diameter
-5. **GATE 1 — STOP & CONFIRM**: Present the block diagram, power tree, verified BOM table, and key datasheet constraints in `spec.md`. Wait for user approval before drawing schematics.
+## Stage 1: Schematic Design & Ngspice Pre-Verification
+1. Draw clean left-to-right schematics (all power symbols upright, all GND downward; explicit names for key internal nets; title block version synchronized with PCB).
+2. Verify **Native ERC / `sch drc` = 0 violations** (`floatingPinCount = 0`, `sch bridge-check` = 0 on EasyEDA) after save + reload.
+3. **Visual Audit (Schematic)**: Export PNG into `audit/` and inspect visually (0 dead stubs, 0 overlapping labels).
+4. **Ngspice Pre-Simulation (`hardware/sim/`)**: Run `.OP`, `.DC` (dropout), `.TRAN` (startup + rated max load step), and `.AC` (PDN impedance) via `ngspice -b` / `ngspice_con -b`.
+5. **GATE 2 — STOP & CONFIRM** before PCB layout.
 
-### Stage 2: Schematic Design & Pre-Fab Circuit Verification
-1. Draw the schematic cleanly:
-   - Signal & power flow **left-to-right**; **all power symbols upward, all GND symbols downward**.
-   - Direct local wiring within functional modules; net labels across modules.
-   - Explicitly name internal two-pin nets if cross-referenced in simulation/PCB (e.g., `LED1_N2`, `C3_ESR`).
-   - Synchronize title block version (e.g., `V1.0`) with the planned PCB silkscreen version.
-2. **Persistence & Native Check Gate**:
-   - Save (`saved: true`) → reload → verify **Native ERC / `sch drc` = 0 violations** (`0 fatal / 0 error / 0 warn / 0 info`) and `floatingPinCount = 0` (`sch bridge-check` = 0 problem trees on EasyEDA).
-3. **Visual Audit (Schematic)**:
-   - Export PNG (`easyeda sch export-image` or KiCad `export_schematic_svg` → PNG) into `audit/` and inspect with multimodal vision.
-   - Verify: 0 dead wire stubs, 0 overlapping labels/values, upright power flags, downward GND flags, clean whitespace.
-4. **Ngspice Pre-Simulation (`sim/`)**:
-   - Simulate critical analog/power subcircuits with `ngspice -b` (or `ngspice_con -b` on Windows):
-     - `.OP` steady-state voltages, LED current, quiescent & resistor power dissipation
-     - `.DC` input voltage sweep (dropout verification)
-     - `.TRAN` startup & rated max load step (check overshoot, undershoot, ringing)
-     - `.AC` PDN impedance (`10 Hz – 100 MHz`, check anti-resonance peaks)
-5. **GATE 2 — STOP & CONFIRM**: Present schematic PNG, 0-ERC result, and SPICE numbers. Wait for user approval before PCB layout.
+## Stage 2: PCB Layout, Thermal Copper, Routing & Silkscreen
+1. Sync schematic → PCB → save → reload.
+2. Lock board outline, rounded corners, mounting holes, and edge connectors to match `contracts/mechanical.json` (align pin headers on `100 mil / 2.54 mm` pitch with uniform Power-top / GND-bottom polarity).
+3. Place components following signal flow with zero courtyard overlap; route strictly horizontal, vertical, or exact **45°** segments (`6–12 mil` signal, `20–40 mil` power).
+4. Add solid Top thermal copper fills around dissipating tabs (`RθJA` sized for rated load), unbroken Bottom GND plane, Top GND pour, and `12/24 mil` GND stitching vias.
+5. Align upright silkscreens (`≥32 mil` height, `≥6 mil` stroke, 0 pad/via/text overlap), centered board title with rated current & version, and outer-margin connector labels with zero traces underneath.
+6. Run `save` (`saved: true`) → `doc reload` → **Native PCB DRC (`passed: true, violations: []`)**.
 
-### Stage 3: PCB Layout, Routing, Copper Pour & Silkscreen
-1. Sync schematic to PCB (`pcb import-changes` in EasyEDA or `sync_schematic_to_board` in KiCad) → save → reload.
-2. **Mechanical First**:
-   - Set compact rounded-corner board outline, mill corner mounting holes (`M2`/`M2.5`/`M3`), and place edge connectors on standard `100 mil (2.54 mm)` grids where breadboard compatibility helps.
-   - Unify power/GND pin orientation across left/right headers (e.g., **Power on TOP square pad, GND on BOTTOM round pad**) for foolproofing.
-3. **Placement**:
-   - Place components left-to-right following signal/power flow; maintain clean courtyard separation (`≥15–25 mil`, **zero courtyard overlap**).
-   - Keep decoupling capacitors close to IC power pins and align passives on uniform X/Y columns with consistent orientation.
-4. **Routing, Thermal Copper & Pours**:
-   - Route strictly horizontal, vertical, or exact **45°** segments (0 acute angles, 0 dangling segments, 0 tiny tilted `nonOrtho` segments).
-   - Trace widths: signals `6–12 mil`, power trunks `20–40 mil`; add a dedicated solid Top thermal copper fill (`pcb fill create`) around LDO/regulator thermal tabs where dissipation warrants it.
-   - Pour solid **Bottom GND plane** (unbroken single copper island) + Top GND pour + evenly distributed `12/24 mil` GND stitching vias next to every GND pad.
-5. **Silkscreen Polish**:
-   - Unify font height (`≥32 mil / 0.8 mm`) and stroke width (`≥6 mil / 0.15 mm`), upright (`rot=0`) or max 2 reading directions.
-   - Center board title including version & rated current (e.g., `5V -> 3.3V LDO 0.5A v1.2`).
-   - Label every connector pin on outer margins with **zero traces underneath**, plus LED `+`/`-` polarity.
-6. **Persistence & Native DRC Gate**:
-   - Always execute `save` (`saved: true`) → `doc reload` → **Native PCB DRC (`passed: true, violations: []`)**.
+## Stage 3: Mandatory Visual Audit Loop (PCB)
+- **Never stop at JSON/DRC.** Export rendered PCB PNG into `audit/` (EasyEDA: `pcb snapshot` or `pcb dump --include-copper` + `pcb silk-list` + `python3 hw.py render`; KiCad: `export_pcb_svg` → PNG).
+- Visually inspect every pad, via, courtyard, trace, polarity mark, and silkscreen box. Fix any defect → save → reload → DRC → re-render until spotless.
 
-### Stage 4: Mandatory Visual Audit Loop (PCB)
-- **NEVER declare completion based only on DRC/JSON.**
-- Export a visual render into `audit/`:
-  - EasyEDA Pro: if the window is visible use `pcb snapshot`; if `pageVisibility: "hidden"`, dump `--include-copper` + `pcb silk-list` and run `scripts/render_easyeda_pcb.py` (via KiCad's bundled Python `PIL` or any Python with Pillow).
-  - KiCad: `export_pcb_svg` → PNG.
-- Visually inspect the rendered PNG and reject if ANY of these appear:
-  - Silkscreen-to-silkscreen overlap, silkscreen-on-pad, silkscreen-on-via, or silkscreen clipped by board edge
-  - Courtyard overlap or visibly crowded clearances
-  - Off-center title, ugly/unnecessary detours, or mismatched polarity markers
-- Fix any visual defects → save → reload → re-verify DRC → re-render → re-inspect until spotless.
+## Stage 4: 5-Domain Independent Read-Only Blind Audit
+Spawn a **fresh, zero-history, read-only subagent** using `templates/audit_report.template.md` against `datasheets/*.pdf`, `contracts/*`, `hardware/eda/*.json`, and `audit/*.png` to verify:
+1. **MCU Boot & Peripherals**: BOOT/EN/Strapping pull states, reset circuit, crystal load caps, debug header, 100% match to `contracts/pinmap.json`.
+2. **Power Tree, ESR & Battery Safety**: Dropout margin at worst-case `Vin_min`, output capacitor ESR window (e.g., AMS1117 damping), reverse-polarity/overcurrent protection, battery NTC & protection IC if applicable.
+3. **Signal Integrity & ESD**: USB 90Ω diff pair + CC `5.1kΩ`, I2C pull-up sizing, SPI series damping, ESD placement between connector and IC.
+4. **Ampacity & Thermal Limits**: IPC-2221 trace ampacity & IR drop, measured Top/Bottom copper area (`mm²`), realistic `RθJA`, safe continuous current at `Ta=25°C` and `Ta=40°C`, MOSFET gate/flyback protection.
+5. **Mechanical & Fab Readiness**: Minimum cross-net clearance, single-island GND pour continuity (0 floating islands), mounting-hole fastener head clearance, connector mating clearance, drill-to-pin diagonal fit, 100% match to `contracts/mechanical.json`.
 
-### Stage 5: Independent Read-Only Blind Audit (Subagent / Second Agent)
-- Spawn a **fresh, zero-history, read-only subagent** (or hand off files to a different model) with **NO edits allowed**.
-- Provide ONLY the exported snapshots (`eda/*.json`, `audit/*.png`, `datasheets/*.pdf`, `spec.md`) and `templates/audit_report.template.md`.
-- Mandate the auditor to independently verify from original PDFs and raw PCB coordinates:
-  1. Every IC/LED/connector physical top-view pinout & polarity against actual pad `(x, y)` coordinates and silkscreen
-  2. Capacitor voltage rating, DC bias derating, and LDO ESR stability requirement
-  3. IPC-2221 trace ampacity & IR drop at rated load
-  4. Realistic `RθJA` thermal calculation using actual measured Top/Bottom copper area (`mm²`) → state exact safe continuous current at `Ta=25°C` and `Ta=40°C`
-  5. Single-island GND pour continuity (0 floating islands), thermal spokes on all GND pads, and stitching via containment
-  6. Minimum cross-net clearance, mounting-hole fastener head clearance, and through-hole pin diagonal vs drill fit
-- Verdict must be `PASS`, `PASS WITH CONDITIONS`, or `FAIL`. Loop back and resolve any `FAIL` or unacceptable `CONDITIONS` before fabrication.
+Resolve any `FAIL` or unacceptable `CONDITIONS` before export.
 
-### Stage 6: Fabrication Package Export & Final Review
-- Export JLCPCB-ready manufacturing files into `production/`: Gerber ZIP, BOM CSV (with LCSC C-numbers), CPL/Pick-and-Place CSV, and optional 3D STEP.
-- Remind the user to visually double-check native 2D/3D Preview (confirming footprint-internal silkscreen like LED cathode marks and reminding that white Net/Pad labels in EasyEDA editor are non-printing overlays).
-- **GATE 3 — STOP & CONFIRM**: Deliver final summary with clickable links to `spec.md`, `audit/`, `sim/`, and `production/`.
+## Stage 5: Manufacturing Export & Cross-Discipline Handoff
+1. Export into `production/`: Gerber ZIP, BOM CSV (LCSC C-numbers), CPL CSV, and **3D PCB STEP (`production/pcb_3d.step`)** for `hw-enclosure-cad`.
+2. Update `contracts/mechanical.json` & `contracts/pinmap.json` if any pin or dimension moved during layout, then hand off to `hw-enclosure-cad`, `hw-firmware-bringup`, and `hw-companion-app`.
+3. **GATE 3 — STOP & CONFIRM** before ordering fab/PCBA.
+
+## Stage 6: Lessons Capture (Continuous Learning)
+- After every fab, SMT, enclosure test-fit, or bring-up discovery, append the same-day entry (`Date | Discipline | Failure | Root Cause | Permanent Rule`) to `audit/lessons.md`. Promote cross-project lessons into `AGENTS.md`.
 
 ---
 
-## Verified EDA CLI Pitfalls & Workarounds
-
-### EasyEDA Pro V4 (`easyeda-agent` CLI)
-- **Daemon**: Ensure `easyeda daemon start` is running (`python3 scripts/start_easyeda_daemon.py`) and EasyEDA Pro has the project open with `easyeda-agent-connector` connected.
-- **Rotation**: Prefer writing `{"rotation": 180}` to a UTF-8 JSON file and passing `pcb modify --patch-file <file>` (avoids shell quote stripping across PowerShell/bash), then run a second `pcb modify --center --x ... --y ...`.
-- **Silkscreen**: `pcb silk-set` requires `--ids` (plural), NOT `--id`; use `--ref board --align centerx` to mathematically center titles.
-- **Schematic replace on rotated parts**: `sch replace` can trip a rotation-normalization guard (`90` vs `270`) on vertical passives; if so, use `sch prim-delete` + `sch place --lib ... --uuid ... --designator ... --unique-id ...` preserving the original `uniqueId` so `pcb import-changes` updates the footprint in place.
-- **Wires**: `sch wire --points` requires a JSON array string (`"[x1,y1,x2,y2]"`). `pcb track` takes `--x1/--y1/--x2/--y2` (per segment, not `--points`). `pcb via` takes `--diameter` and `--hole`. `pcb pour` creates and rebuilds directly (no `create` subcommand); remove old pours with `pcb pour-delete --ids ...`.
-- **Stale engine state (`staleRisk`)**: After `pcb import-changes`, `pcb modify`, `pcb via`, or `pcb pour`, always run `pcb save` → `doc reload` before trusting `pcb drc` or `pcb dump`.
-- **Background window snapshot**: `pcb snapshot` refuses capture when `pageVisibility: "hidden"`. Use `pcb dump --include-copper` + `pcb silk-list` + `scripts/render_easyeda_pcb.py` for reliable visual auditing.
-- **`pcb check` known false-positive**: Standard 2.54mm TH headers (`HDR-TH_2P-P2.54-V-M`) may trigger false `0.0mil drill clearance` warnings in `pcb check` (and 10× `holeGeometry.diameterMil` display bug); **Native `pcb drc`** is authoritative for clearance and netlist integrity.
-- **Editor overlay vs real silkscreen**: White net/pad text (`+5V`, `GND`, `1`, `2`) in EasyEDA's editor is non-printing; only the yellow silkscreen layer prints on the physical PCB.
-
-### KiCad 10 (`KiCAD-MCP-Server`)
-- Enable **设置 → 偏好设置 → 插件 → 启用 KiCad API** (`Preferences → Preferences… → Plugins → Enable KiCad API`) in KiCad 10 and ensure the IPC socket is active.
-- If `batch_connect` errors with `connections: null`, call `connect_to_net` per pin.
-- Run `kicad-happy` (`kicad` + `emc --spice-enhanced` + `spice` + `bom`) before final Gerber/BOM/CPL export.
+## Verified EDA CLI Pitfalls
+- **EasyEDA Pro V4**: Run `python3 hw.py daemon` first; use `--patch-file` for `pcb modify` rotation; `pcb silk-set` takes `--ids` (plural) and supports `--ref board --align centerx`; `sch wire --points` requires JSON array; `pcb track` takes `--x1/--y1/--x2/--y2`; always `save → doc reload` before trusting `pcb drc`/`dump`; use `hw.py render` when window is backgrounded; ignore `pcb check` false-positive `0.0mil drill clearance` on 2.54mm TH headers when Native `pcb drc` passes; white net/pad text in EasyEDA editor is non-printing (yellow = real silkscreen).
+- **KiCad 10**: Enable **设置 → 偏好设置 → 插件 → 启用 KiCad API** (`Preferences → Preferences… → Plugins → Enable KiCad API`); if `batch_connect` fails, call `connect_to_net` per pin; run `kicad-happy` (`kicad` + `emc --spice-enhanced` + `spice` + `bom`) before export.

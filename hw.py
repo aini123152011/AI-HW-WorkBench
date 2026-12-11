@@ -84,7 +84,7 @@ def wizard_install() -> int:
     if include_ext:
         cmd.append("--include-external")
 
-    use_link = _prompt_yn("Use symlink/junction for local hw-product-flow skill?", False)
+    use_link = _prompt_yn("Use symlink/junction for local workbench skills?", False)
     if use_link:
         cmd.append("--link")
 
@@ -106,7 +106,7 @@ def wizard_new_project() -> int:
         return 1
     default_name = Path(proj_path).name
     proj_name = _prompt("Project name", default_name)
-    embed = _prompt_yn("Embed AGENTS.md, CLAUDE.md, .mcp.template.json & hw-product-flow into project?", True)
+    embed = _prompt_yn("Embed AGENTS.md, CLAUDE.md, .mcp.template.json & all 4 workbench skills into project?", True)
 
     cmd = [proj_path, "--name", proj_name]
     if embed:
@@ -163,10 +163,10 @@ def main() -> int:
     p_inst.add_argument("--link", action="store_true")
     p_inst.add_argument("--dry-run", action="store_true")
 
-    p_new = sub.add_parser("new", help="Create a standardized 6-directory hardware project")
+    p_new = sub.add_parser("new", help="Create a full-stack hardware product workspace (hardware/enclosure/firmware/software)")
     p_new.add_argument("project_path", help="Destination project directory")
     p_new.add_argument("--name", default="", help="Project name (defaults to folder name)")
-    p_new.add_argument("--embed-skill", action="store_true", help="Embed AGENTS.md, CLAUDE.md, and hw-product-flow")
+    p_new.add_argument("--embed-skill", action="store_true", help="Embed AGENTS.md, CLAUDE.md, and all 4 workbench skills")
 
     p_daemon = sub.add_parser("daemon", help="Ensure easyeda daemon is running and check live health")
     p_daemon.add_argument("--exe", default="", help="Explicit path to easyeda CLI binary")

@@ -1,0 +1,43 @@
+{
+  "schemaVersion": "1.0",
+  "project": "<Project Name>",
+  "revision": "v1.0",
+  "units": "mm",
+  "origin": "pcb_bottom_left",
+  "pcb": {
+    "width_mm": 50.0,
+    "height_mm": 35.0,
+    "corner_radius_mm": 2.0,
+    "thickness_mm": 1.6,
+    "max_component_height_top_mm": 6.0,
+    "max_component_height_bottom_mm": 0.0,
+    "step_file": "production/pcb_3d.step"
+  },
+  "mounting_holes": [
+    { "id": "H1", "x_mm": 3.5, "y_mm": 3.5, "drill_mm": 2.2, "screw": "M2", "keepout_dia_mm": 4.5, "plated": false },
+    { "id": "H2", "x_mm": 46.5, "y_mm": 3.5, "drill_mm": 2.2, "screw": "M2", "keepout_dia_mm": 4.5, "plated": false },
+    { "id": "H3", "x_mm": 3.5, "y_mm": 31.5, "drill_mm": 2.2, "screw": "M2", "keepout_dia_mm": 4.5, "plated": false },
+    { "id": "H4", "x_mm": 46.5, "y_mm": 31.5, "drill_mm": 2.2, "screw": "M2", "keepout_dia_mm": 4.5, "plated": false }
+  ],
+  "edge_features": [
+    {
+      "designator": "J1",
+      "kind": "USB-C",
+      "edge": "left",
+      "center_x_mm": 0.0,
+      "center_y_mm": 17.5,
+      "center_z_above_pcb_mm": 1.6,
+      "cutout_width_mm": 9.8,
+      "cutout_height_mm": 4.0,
+      "notes": "Add 0.4mm clearance around USB-C shell; allow plug boot recess"
+    }
+  ],
+  "enclosure": {
+    "process": "FDM_3D_PRINT",
+    "wall_thickness_mm": 2.0,
+    "pcb_xy_clearance_mm": 0.4,
+    "part_fit_tolerance_mm": 0.3,
+    "ventilation_zones": [],
+    "antenna_keepout_notes": "No metal fasteners or conductive coatings above RF antenna zone"
+  }
+}
