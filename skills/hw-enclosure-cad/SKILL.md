@@ -41,7 +41,8 @@ Prefer **CadQuery (Python)** or **OpenSCAD** (or FreeCAD Python scripting) over 
   - **Thermal & RF**: add convection slots above hot regulators/inductors; **keep metal fasteners and conductive parts out of RF antenna zones**
 
 ### 3. Parametric Implementation (`enclosure/`)
-- Keep parameters cleanly separated at the top of `enclosure/enclosure.py` (CadQuery) or `enclosure/enclosure.scad` (OpenSCAD), reading `contracts/mechanical.json` directly when using Python.
+- Run **`fabloom codegen`** first so `enclosure/mechanical_params.py` (CadQuery / FreeCAD) and `enclosure/mechanical_params.scad` (OpenSCAD) stay 100% synchronized with `contracts/mechanical.json`.
+- Import `mechanical_params` in `enclosure/enclosure.py` or `include <mechanical_params.scad>` in `enclosure/enclosure.scad` instead of hardcoding dimensions; run `fabloom codegen --check` before export to verify zero contract drift.
 - Export cleanly to `production/`:
   - `production/enclosure_base.stl` & `production/enclosure_lid.stl` (oriented flat on build plate, minimal/zero supports!)
   - `production/enclosure_assembly.step` (with PCB positioned inside for interference inspection)

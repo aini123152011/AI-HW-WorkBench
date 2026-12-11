@@ -24,10 +24,10 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Validate manifests and CLI
+      - name: Install Pillow & run full test suite
         run: |
-          python3 -c "import json; json.load(open('package.json')); json.load(open('skills.manifest.json'))"
-          node bin/fabloom.mjs --help
+          python3 -m pip install pillow
+          npm test
           npm pack --dry-run
 
       - name: Publish to npm

@@ -1,6 +1,6 @@
 {
   "name": "fabloom",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Cross-platform AI workbench that weaves Hardware PCB, Enclosure CAD, Embedded Firmware, and Companion Software into shippable physical products.",
   "license": "MIT",
   "type": "module",
@@ -8,6 +8,9 @@
     "fabloom": "bin/fabloom.mjs",
     "fl": "bin/fabloom.mjs",
     "hw": "bin/fabloom.mjs"
+  },
+  "scripts": {
+    "test": "node -e \"const {spawnSync}=await import('node:child_process');const c=process.platform==='win32'?'python':'python3';process.exit(spawnSync(c,['-m','unittest','discover','-s','tests','-v'],{stdio:'inherit'}).status??1)\""
   },
   "files": [
     "AGENTS.md",
@@ -19,7 +22,9 @@
     "mcp.template.json",
     "scripts/",
     "skills/",
-    "skills.manifest.json"
+    "skills.manifest.json",
+    "!**/__pycache__/**",
+    "!**/*.py[cod]"
   ],
   "engines": {
     "node": ">=18.0.0"
@@ -39,10 +44,10 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/aini123152011/AI-HW-WorkBench.git"
+    "url": "https://github.com/aini123152011/Fabloom.git"
   },
-  "homepage": "https://github.com/aini123152011/AI-HW-WorkBench#readme",
+  "homepage": "https://github.com/aini123152011/Fabloom#readme",
   "bugs": {
-    "url": "https://github.com/aini123152011/AI-HW-WorkBench/issues"
+    "url": "https://github.com/aini123152011/Fabloom/issues"
   }
 }

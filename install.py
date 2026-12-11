@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
-Cross-platform (Windows / macOS / Linux) installer for ai-hw-workbench.
+Cross-platform (Windows / macOS / Linux) skill installer for FabLoom.
 Uses Python standard library only.
 
 Examples:
-  python install.py --mode global --include-external --dry-run
-  python install.py --mode global --include-external
-  python install.py --mode project --target ./my_sensor_v1
+  fabloom install --mode global --include-external --dry-run
+  fabloom install --mode global --include-external
+  fabloom install --mode project --target ./my_sensor_v1
 """
 
 import argparse
@@ -69,7 +69,11 @@ def install_skill_folder(
                     return
             print(f"[WARN] Symlink unavailable; falling back to copy for {dest}")
 
-    shutil.copytree(src, dest)
+    shutil.copytree(
+        src,
+        dest,
+        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo", ".DS_Store"),
+    )
     print(f"[OK] Copied  {dest}")
 
 
@@ -138,7 +142,7 @@ def stage_external_skills(manifest: dict, temp_dir: Path, dry_run: bool):
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Cross-platform installer for ai-hw-workbench.")
+    parser = argparse.ArgumentParser(description="Cross-platform skill installer for FabLoom.")
     parser.add_argument("--mode", choices=["global", "project"], default="global", help="Install globally or embed into a project")
     parser.add_argument("--target", default="", help="Target project directory (required when --mode project)")
     parser.add_argument("--include-external", action="store_true", help="Also fetch and install external skills declared in skills.manifest.json")
@@ -159,6 +163,8 @@ def main() -> int:
             home / ".codex" / "skills",
             home / ".gemini" / "antigravity" / "skills",
         ]
+        if (home / ".cursor").is_dir():
+            target_roots.append(home / ".cursor" / "skills")
         print("=== Installing FabLoom (Mode: global) ===")
     else:
         if not args.target:
@@ -186,7 +192,7 @@ def main() -> int:
         if entry.get("sourceType") == "local":
             staged_skills.append((entry["name"], repo_root / entry["path"], args.link))
 
-    temp_ctx = tempfile.TemporaryDirectory(prefix="ai-hw-workbench-")
+    temp_ctx = tempfile.TemporaryDirectory(prefix="fabloom-")
     try:
         if args.include_external:
             staged_skills.extend(stage_external_skills(manifest, Path(temp_ctx.name), args.dry_run))

@@ -1,24 +1,31 @@
+#!/usr/bin/env python3
 """
-High-resolution PCB visual audit renderer for EasyEDA Pro JSON dumps.
+High-resolution PCB visual audit renderer & geometric red-line checker for EasyEDA Pro JSON dumps.
 
 Renders:
   - Board outline & green substrate
   - Top/Bottom copper fills (e.g., thermal pads) & Layer 12 cutouts (mounting holes)
   - Top/Bottom copper tracks, SMD/TH pads & drills, stitching vias
   - Component courtyards
-  - All visible silkscreen texts with exact bounding boxes
+  - All visible silkscreen texts with exact bounding boxes (highlighting overlaps in magenta)
+
+Automated Red-Line Checks:
+  - Silkscreen-to-silkscreen overlap
+  - Silkscreen-to-pad overlap
+  - Silkscreen-to-via overlap
+  - Component courtyard-to-courtyard overlap
 
 Usage:
-  python render_easyeda_pcb.py <pcb_dump.json> <pcb_silks.json> <output.png> [--scale 1.4]
-
-Note:
-  Requires Pillow (`pip install pillow`). On machines with KiCad installed,
-  KiCad's bundled Python typically already includes Pillow.
+  python render_easyeda_pcb.py <pcb_dump.json> <pcb_silks.json> <output.png> [--scale 1.4] [--report-json out.json] [--strict]
 """
+
+from __future__ import annotations
 
 import argparse
 import json
 import os
+from pathlib import Path
+from typing import Any
 from PIL import Image, ImageDraw, ImageFont
 
 FONT_CANDIDATES = [
@@ -30,7 +37,7 @@ FONT_CANDIDATES = [
 ]
 
 
-def _extract_json(path: str):
+def _extract_json(path: str) -> dict[str, Any]:
     with open(path, encoding="utf-8") as f:
         raw = f.read()
     start = raw.find("{")
@@ -40,16 +47,135 @@ def _extract_json(path: str):
     return json.loads(raw[start : end + 1])
 
 
-def _find_mono_font_path():
+def _find_mono_font_path() -> str | None:
     for candidate in FONT_CANDIDATES:
         if candidate and os.path.isfile(candidate):
             return candidate
     return None
 
 
-def render_pcb(dump_path: str, silk_path: str, out_path: str, scale: float = 1.4) -> None:
+def _boxes_overlap(
+    a: tuple[float, float, float, float],
+    b: tuple[float, float, float, float],
+    eps: float = 0.5,
+) -> bool:
+    return (
+        a[0] + eps < b[2]
+        and a[2] - eps > b[0]
+        and a[1] + eps < b[3]
+        and a[3] - eps > b[1]
+    )
+
+
+def audit_redlines(pcb: dict[str, Any], silks: dict[str, Any]) -> dict[str, Any]:
+    silk_entries: list[dict[str, Any]] = []
+    texts = silks.get("result", silks).get("texts", [])
+    for idx, s in enumerate(texts):
+        if not s.get("visible", True):
+            continue
+        b = s.get("bbox")
+        if not b or not (b["maxX"] > b["minX"] and b["maxY"] > b["minY"]):
+            continue
+        silk_entries.append(
+            {
+                "index": idx,
+                "id": s.get("id", f"silk_{idx}"),
+                "text": str(s.get("text", "")),
+                "layer": s.get("layer", 3),  # EasyEDA: 3=TopSilk, 4=BottomSilk
+                "rect": (float(b["minX"]), float(b["minY"]), float(b["maxX"]), float(b["maxY"])),
+            }
+        )
+
+    pad_rects: list[tuple[str, int | None, tuple[float, float, float, float]]] = []
+    comp_rects: list[tuple[str, int | None, tuple[float, float, float, float]]] = []
+    for idx, comp in enumerate(pcb.get("components", [])):
+        des = str(comp.get("designator", comp.get("id", f"C_{idx}")))
+        comp_layer = comp.get("layer", 1)
+        cb = comp.get("bbox")
+        if cb and cb["maxX"] > cb["minX"] and cb["maxY"] > cb["minY"]:
+            comp_rects.append(
+                (
+                    des,
+                    comp_layer,
+                    (float(cb["minX"]), float(cb["minY"]), float(cb["maxX"]), float(cb["maxY"])),
+                )
+            )
+        for p_idx, p in enumerate(comp.get("pads", [])):
+            px, py = float(p["x"]), float(p["y"])
+            hw = float(p.get("width", 40)) / 2.0
+            hh = float(p.get("height", 40)) / 2.0
+            p_layer = p.get("layer", 11 if p.get("hole") else comp_layer)
+            pad_name = f"{des}.{p.get('number', p_idx + 1)}"
+            pad_rects.append((pad_name, p_layer, (px - hw, py - hh, px + hw, py + hh)))
+
+    via_rects: list[tuple[str, tuple[float, float, float, float]]] = []
+    for idx, v in enumerate(pcb.get("copper", {}).get("vias", [])):
+        vx, vy = float(v["x"]), float(v["y"])
+        vr = float(v.get("diameter", 24)) / 2.0
+        via_rects.append((str(v.get("id", f"via_{idx}")), (vx - vr, vy - vr, vx + vr, vy + vr)))
+
+    silk_overlaps: list[str] = []
+    silk_on_pads: list[str] = []
+    silk_on_vias: list[str] = []
+    violating_silk_indices: set[int] = set()
+
+    for i in range(len(silk_entries)):
+        si = silk_entries[i]
+        for j in range(i + 1, len(silk_entries)):
+            sj = silk_entries[j]
+            if si["layer"] == sj["layer"] and _boxes_overlap(si["rect"], sj["rect"]):
+                silk_overlaps.append(f"'{si['text']}' <-> '{sj['text']}'")
+                violating_silk_indices.update((si["index"], sj["index"]))
+
+        is_bottom_silk = si["layer"] == 4
+        for pad_name, p_layer, prect in pad_rects:
+            same_side = (
+                p_layer in (None, 11)
+                or (is_bottom_silk and p_layer == 2)
+                or (not is_bottom_silk and p_layer == 1)
+            )
+            if same_side and _boxes_overlap(si["rect"], prect):
+                silk_on_pads.append(f"'{si['text']}' overlaps pad {pad_name}")
+                violating_silk_indices.add(si["index"])
+
+        for via_id, vrect in via_rects:
+            if _boxes_overlap(si["rect"], vrect):
+                silk_on_vias.append(f"'{si['text']}' overlaps {via_id}")
+                violating_silk_indices.add(si["index"])
+
+    courtyard_overlaps: list[str] = []
+    violating_components: set[str] = set()
+    for i in range(len(comp_rects)):
+        des1, lay1, r1 = comp_rects[i]
+        for j in range(i + 1, len(comp_rects)):
+            des2, lay2, r2 = comp_rects[j]
+            if lay1 == lay2 and _boxes_overlap(r1, r2, eps=0.8):
+                courtyard_overlaps.append(f"{des1} <-> {des2}")
+                violating_components.update((des1, des2))
+
+    total = len(silk_overlaps) + len(silk_on_pads) + len(silk_on_vias) + len(courtyard_overlaps)
+    return {
+        "passed": total == 0,
+        "totalViolations": total,
+        "silkToSilk": silk_overlaps,
+        "silkOnPad": silk_on_pads,
+        "silkOnVia": silk_on_vias,
+        "courtyardOverlaps": courtyard_overlaps,
+        "violatingSilkIndices": violating_silk_indices,
+        "violatingComponents": violating_components,
+    }
+
+
+def render_pcb(
+    dump_path: str,
+    silk_path: str,
+    out_path: str,
+    scale: float = 1.4,
+    report_json: str = "",
+) -> dict[str, Any]:
     pcb = _extract_json(dump_path)
     silks = _extract_json(silk_path)
+    audit = audit_redlines(pcb, silks)
 
     outline_pts = pcb.get("outline", {}).get("points", [])
     if outline_pts:
@@ -134,13 +260,16 @@ def render_pcb(dump_path: str, silk_path: str, out_path: str, scale: float = 1.4
                 draw.ellipse([tx(x2) - r, ty(y2) - r, tx(x2) + r, ty(y2) + r], fill=col)
 
     # 4. Component courtyards & pads
-    for c in pcb.get("components", []):
+    for idx, c in enumerate(pcb.get("components", [])):
+        des = str(c.get("designator", c.get("id", f"C_{idx}")))
         b = c.get("bbox")
         if b:
+            is_bad_comp = des in audit["violatingComponents"]
+            cy_color = (255, 90, 30, 245) if is_bad_comp else (165, 210, 185, 190)
             draw.rectangle(
                 [tx(b["minX"]), ty(b["maxY"]), tx(b["maxX"]), ty(b["minY"])],
-                outline=(165, 210, 185, 190),
-                width=2,
+                outline=cy_color,
+                width=3 if is_bad_comp else 2,
             )
         for p in c.get("pads", []):
             px, py = p["x"], p["y"]
@@ -174,9 +303,9 @@ def render_pcb(dump_path: str, silk_path: str, out_path: str, scale: float = 1.4
         poly = [(tx(p[0]), ty(p[1])) for p in outline_pts]
         draw.line(poly + [poly[0]], fill=(245, 210, 75, 255), width=3)
 
-    # 8. Visible silkscreen texts
+    # 8. Visible silkscreen texts (violating boxes highlighted in magenta)
     mono_font_path = _find_mono_font_path()
-    font_cache = {}
+    font_cache: dict[int, Any] = {}
 
     def get_font(px_h: int):
         sz = max(12, int(round(px_h * 0.72)))
@@ -191,7 +320,7 @@ def render_pcb(dump_path: str, silk_path: str, out_path: str, scale: float = 1.4
         return font_cache[sz]
 
     texts = silks.get("result", silks).get("texts", [])
-    for s in texts:
+    for idx, s in enumerate(texts):
         if not s.get("visible", True):
             continue
         b = s.get("bbox")
@@ -199,19 +328,69 @@ def render_pcb(dump_path: str, silk_path: str, out_path: str, scale: float = 1.4
         if b and (b["maxX"] > b["minX"] or b["maxY"] > b["minY"]):
             x0, y0 = tx(b["minX"]), ty(b["maxY"])
             x1, y1 = tx(b["maxX"]), ty(b["minY"])
-            draw.rectangle([x0, y0, x1, y1], outline=(235, 240, 245, 190), width=1)
+            is_bad = idx in audit["violatingSilkIndices"]
+            box_outline = (255, 50, 150, 250) if is_bad else (235, 240, 245, 190)
+            box_fill = (255, 30, 120, 65) if is_bad else None
+            draw.rectangle([x0, y0, x1, y1], fill=box_fill, outline=box_outline, width=2 if is_bad else 1)
             fnt = get_font(max(14, y1 - y0))
             draw.text((x0 + 3, y0 + 2), txt, fill=(245, 250, 255, 255), font=fnt)
 
-    img.save(out_path)
-    print(f"Saved: {out_path}")
+    out_file = Path(out_path).resolve()
+    out_file.parent.mkdir(parents=True, exist_ok=True)
+    img.save(str(out_file))
+    print(f"Saved: {out_file}")
+
+    summary = {
+        "passed": audit["passed"],
+        "totalViolations": audit["totalViolations"],
+        "silkToSilk": audit["silkToSilk"],
+        "silkOnPad": audit["silkOnPad"],
+        "silkOnVia": audit["silkOnVia"],
+        "courtyardOverlaps": audit["courtyardOverlaps"],
+    }
+    status_tag = "PASS" if summary["passed"] else "VIOLATIONS DETECTED"
+    print(
+        f"[AUDIT] Geometric Red-Line Check: {status_tag} "
+        f"(silk-silk={len(summary['silkToSilk'])}, silk-pad={len(summary['silkOnPad'])}, "
+        f"silk-via={len(summary['silkOnVia'])}, courtyard={len(summary['courtyardOverlaps'])})"
+    )
+    for cat, items in (
+        ("Silk-Silk", summary["silkToSilk"]),
+        ("Silk-Pad", summary["silkOnPad"]),
+        ("Silk-Via", summary["silkOnVia"]),
+        ("Courtyard", summary["courtyardOverlaps"]),
+    ):
+        for item in items[:10]:
+            print(f"  [!] {cat}: {item}")
+
+    if report_json:
+        rep_file = Path(report_json).resolve()
+        rep_file.parent.mkdir(parents=True, exist_ok=True)
+        rep_file.write_text(json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8")
+
+    return summary
 
 
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Render EasyEDA Pro PCB dump + silkscreen to PNG.")
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="Render EasyEDA Pro PCB dump + silkscreen to PNG and run red-line overlap checks."
+    )
     parser.add_argument("dump_json", help="Path to easyeda pcb dump --include-copper JSON")
     parser.add_argument("silk_json", help="Path to easyeda pcb silk-list JSON")
     parser.add_argument("out_png", help="Output PNG path")
     parser.add_argument("--scale", type=float, default=1.4, help="Pixels per mil (default: 1.4)")
+    parser.add_argument("--report-json", default="", help="Optional path to write JSON overlap report")
+    parser.add_argument(
+        "--strict",
+        action="store_true",
+        help="Exit with code 1 if any silkscreen or courtyard red-line overlap is detected",
+    )
     args = parser.parse_args()
-    render_pcb(args.dump_json, args.silk_json, args.out_png, args.scale)
+    summary = render_pcb(args.dump_json, args.silk_json, args.out_png, args.scale, args.report_json)
+    if args.strict and not summary["passed"]:
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

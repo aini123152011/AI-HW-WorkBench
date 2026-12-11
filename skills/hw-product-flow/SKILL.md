@@ -21,7 +21,7 @@ Every full-stack hardware product stays synchronized through **3 contract files*
 ---
 
 ## Stage 0: Co-Design Alignment & Contract Freeze
-1. Initialize the workspace via `python3 hw.py new <path> --embed-skill` (or `init_hw_project.py`).
+1. Initialize the workspace via `fabloom init` (or `fabloom new <path> --embed-skill` / `python3 hw.py init`).
 2. **Adaptive Discovery (only when user requirements are incomplete)**: Ask concise, high-signal hardware/firmware questions (1–2 per turn) covering only the missing boundaries:
    - Input supply & worst-case voltage drop (e.g., USB cable droop or Li-ion `3.0–4.2V`)
    - Continuous vs peak current (e.g., Wi-Fi/BLE TX bursts) & enclosure thermal environment
@@ -31,7 +31,8 @@ Every full-stack hardware product stays synchronized through **3 contract files*
    - MCU/firmware framework & companion software/protocol needs
 3. Present 2–3 viable architecture/chip trade-offs when choices are non-obvious.
 4. Freeze **`spec.md`** + **`contracts/pinmap.json`** + **`contracts/mechanical.json`** + **`contracts/protocol.md`** + verified BOM (checking live JLCPCB Basic Part stock & downloading official PDF datasheets into `datasheets/`).
-5. **GATE 1 — STOP & CONFIRM** before schematic entry.
+5. Run **`fabloom validate --strict`** (0 errors, 0 unfilled `<...>` placeholders) and **`fabloom codegen`** to generate `firmware/bsp/board_pins.h` and `enclosure/mechanical_params.{scad,py}`.
+6. **GATE 1 — STOP & CONFIRM** before schematic entry.
 
 ## Stage 1: Schematic Design & Ngspice Pre-Verification
 1. Draw clean left-to-right schematics (all power symbols upright, all GND downward; explicit names for key internal nets; title block version synchronized with PCB).
@@ -49,11 +50,11 @@ Every full-stack hardware product stays synchronized through **3 contract files*
 6. Run `save` (`saved: true`) → `doc reload` → **Native PCB DRC (`passed: true, violations: []`)**.
 
 ## Stage 3: Mandatory Visual Audit Loop (PCB)
-- **Never stop at JSON/DRC.** Export rendered PCB PNG into `audit/` (EasyEDA: `pcb snapshot` or `pcb dump --include-copper` + `pcb silk-list` + `python3 hw.py render`; KiCad: `export_pcb_svg` → PNG).
-- Visually inspect every pad, via, courtyard, trace, polarity mark, and silkscreen box. Fix any defect → save → reload → DRC → re-render until spotless.
+- **Never stop at JSON/DRC.** Export rendered PCB PNG into `audit/` (EasyEDA: `pcb snapshot` or `pcb dump --include-copper` + `pcb silk-list` + `fabloom render <dump.json> <silks.json> audit/pcb_visual.png --strict`; KiCad: `export_pcb_svg` → PNG).
+- `fabloom render --strict` automatically checks and highlights silkscreen-to-silkscreen, silkscreen-to-pad, silkscreen-to-via, and courtyard overlaps in magenta/orange; also visually inspect every pad, via, courtyard, trace, polarity mark, and silkscreen box. Fix any defect → save → reload → DRC → re-render until spotless.
 
 ## Stage 4: 5-Domain Independent Read-Only Blind Audit
-Spawn a **fresh, zero-history, read-only subagent** using `templates/audit_report.template.md` against `datasheets/*.pdf`, `contracts/*`, `hardware/eda/*.json`, and `audit/*.png` to verify:
+Run `fabloom validate --strict` and `fabloom codegen --check` first, then spawn a **fresh, zero-history, read-only subagent** using `templates/audit_report.template.md` against `datasheets/*.pdf`, `contracts/*`, `hardware/eda/*.json`, and `audit/*.png` to verify:
 1. **MCU Boot & Peripherals**: BOOT/EN/Strapping pull states, reset circuit, crystal load caps, debug header, 100% match to `contracts/pinmap.json`.
 2. **Power Tree, ESR & Battery Safety**: Dropout margin at worst-case `Vin_min`, output capacitor ESR window (e.g., AMS1117 damping), reverse-polarity/overcurrent protection, battery NTC & protection IC if applicable.
 3. **Signal Integrity & ESD**: USB 90Ω diff pair + CC `5.1kΩ`, I2C pull-up sizing, SPI series damping, ESD placement between connector and IC.
@@ -64,7 +65,7 @@ Resolve any `FAIL` or unacceptable `CONDITIONS` before export.
 
 ## Stage 5: Manufacturing Export & Cross-Discipline Handoff
 1. Export into `production/`: Gerber ZIP, BOM CSV (LCSC C-numbers), CPL CSV, and **3D PCB STEP (`production/pcb_3d.step`)** for `hw-enclosure-cad`.
-2. Update `contracts/mechanical.json` & `contracts/pinmap.json` if any pin or dimension moved during layout, then hand off to `hw-enclosure-cad`, `hw-firmware-bringup`, and `hw-companion-app`.
+2. Update `contracts/mechanical.json` & `contracts/pinmap.json` if any pin or dimension moved during layout, run **`fabloom validate --strict && fabloom codegen`**, then hand off to `hw-enclosure-cad`, `hw-firmware-bringup`, and `hw-companion-app`.
 3. **GATE 3 — STOP & CONFIRM** before ordering fab/PCBA.
 
 ## Stage 6: Lessons Capture (Continuous Learning)
@@ -73,5 +74,5 @@ Resolve any `FAIL` or unacceptable `CONDITIONS` before export.
 ---
 
 ## Verified EDA CLI Pitfalls
-- **EasyEDA Pro V4**: Run `python3 hw.py daemon` first; use `--patch-file` for `pcb modify` rotation; `pcb silk-set` takes `--ids` (plural) and supports `--ref board --align centerx`; `sch wire --points` requires JSON array; `pcb track` takes `--x1/--y1/--x2/--y2`; always `save → doc reload` before trusting `pcb drc`/`dump`; use `hw.py render` when window is backgrounded; ignore `pcb check` false-positive `0.0mil drill clearance` on 2.54mm TH headers when Native `pcb drc` passes; white net/pad text in EasyEDA editor is non-printing (yellow = real silkscreen).
+- **EasyEDA Pro V4**: Run `fabloom daemon` (or `python3 hw.py daemon`) first; use `--patch-file` for `pcb modify` rotation; `pcb silk-set` takes `--ids` (plural) and supports `--ref board --align centerx`; `sch wire --points` requires JSON array; `pcb track` takes `--x1/--y1/--x2/--y2`; always `save → doc reload` before trusting `pcb drc`/`dump`; use `fabloom render --strict` when window is backgrounded; ignore `pcb check` false-positive `0.0mil drill clearance` on 2.54mm TH headers when Native `pcb drc` passes; white net/pad text in EasyEDA editor is non-printing (yellow = real silkscreen).
 - **KiCad 10**: Enable **设置 → 偏好设置 → 插件 → 启用 KiCad API** (`Preferences → Preferences… → Plugins → Enable KiCad API`); if `batch_connect` fails, call `connect_to_net` per pin; run `kicad-happy` (`kicad` + `emc --spice-enhanced` + `spice` + `bom`) before export.

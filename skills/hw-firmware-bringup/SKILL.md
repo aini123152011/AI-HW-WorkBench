@@ -9,8 +9,8 @@ Bridges fabricated hardware (`hardware/`) and companion software (`software/`) u
 
 ## 1. Contract-First Architecture (Zero Hardcoded Pins)
 - **Single Source of Truth**: Every GPIO number, active level (`HIGH`/`LOW`), pull-up/down mode, I2C address, SPI frequency, and ADC divider ratio MUST come from `contracts/pinmap.json`.
-- Generate or sync `firmware/bsp/board_pins.h` (or `board_config.hpp` / `board.rs`) directly from `contracts/pinmap.json` before writing any driver code.
-- If firmware needs a pin reassigned (e.g., due to peripheral mux conflict), **update `contracts/pinmap.json` first** and notify the hardware stage immediately.
+- Run **`fabloom codegen`** (add `--python-bsp` for MicroPython / test harnesses) to deterministically generate `firmware/bsp/board_pins.h` from `contracts/pinmap.json` before writing any driver code, and verify zero drift with **`fabloom codegen --check`**.
+- If firmware needs a pin reassigned (e.g., due to peripheral mux conflict), **update `contracts/pinmap.json` first**, run `fabloom validate --strict && fabloom codegen`, and notify the hardware stage immediately.
 
 ## 2. Clean 3-Layer Firmware Structure (`firmware/`)
 ```text

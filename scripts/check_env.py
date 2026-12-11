@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Cross-platform (Windows / macOS / Linux) environment readiness checker for ai-hw-workbench.
+Cross-platform (Windows / macOS / Linux) environment readiness checker for FabLoom.
 Uses Python standard library only; zero hardcoded paths.
 """
 

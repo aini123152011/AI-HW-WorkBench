@@ -32,7 +32,7 @@
 ### 1. 安装 FabLoom CLI（推荐）
 ```bash
 # 当前可直接从 GitHub 安装（免注册 npm 账号即刻可用）
-npm install -g github:aini123152011/AI-HW-WorkBench
+npm install -g github:aini123152011/Fabloom
 
 # 发布到 npmjs.com 后，可直接短名安装或免装直跑：
 # npm install -g fabloom
@@ -58,15 +58,18 @@ fabloom init
 ```bash
 fabloom
 ```
-直接运行不带参数即可进入数字菜单：`[1]` 环境体检、`[2]` 技能安装与 MCP 配置参考、`[3]` 初始化/新建产品项目、`[4]` EasyEDA 守护进程检查。
+直接运行不带参数即可进入数字菜单：`[1]` 环境体检、`[2]` 技能安装与 MCP 配置参考、`[3]` 初始化/新建产品项目、`[4]` 契约一致性校验与跨端代码生成、`[5]` EasyEDA 守护进程检查。
 
-### 4. 其他常用子命令
+### 4. 核心工程化子命令
 ```bash
-fabloom new ../my_sensor_v1 --name "My Sensor" --embed-skill   # 在指定外部路径新建项目
+fabloom validate --strict                                       # 契约冻结门禁：检查引脚冲突、I2C地址碰撞、孔位越界与未填占位符
+fabloom codegen                                                 # 从契约确定性生成 firmware/bsp/board_pins.h 与 enclosure/mechanical_params.{py,scad}
+fabloom codegen --check                                         # CI / 盲审门禁：校验生成代码与 contracts/ 是否零漂移
+fabloom new ../my_sensor_v1 --name "My Sensor" --embed-skill    # 在指定外部路径新建项目
 fabloom daemon                                                  # 拉起/检查 EasyEDA daemon 健康状态
-fabloom render hardware/eda/pcb_dump.json hardware/eda/pcb_silks.json audit/pcb_visual.png
+fabloom render hardware/eda/pcb_dump.json hardware/eda/pcb_silks.json audit/pcb_visual.png --strict
 ```
-*(若不想通过 npm 全局安装，也可 `git clone` 后直接用 `python3 hw.py ...` 执行完全相同的命令。)*
+*(其中 `fabloom render --strict` 不仅生成高清视觉审计 PNG，还会自动检测并用洋红/橙色高亮**丝印互叠、丝印压焊盘/压过孔、器件 Courtyard 互侵**。若未通过 npm 全局安装，也可直接运行 `python3 hw.py ...`。)*
 
 ---
 
@@ -124,18 +127,18 @@ my_sensor_v1/
 ├── hardware/
 │   ├── eda/                   # KiCad / 嘉立创工程与只读快照
 │   └── sim/                   # Ngspice 电路仿真网表与结果
-├── enclosure/                 # 外壳参数化 CAD 脚本（CadQuery/OpenSCAD/FreeCAD）
-├── firmware/                  # 嵌入式固件工程（BSP / Drivers / App / Bring-Up 自检）
-├── software/                  # 配套软件工程（上位机 / Web / App / 协议 Mock）
+├── enclosure/                 # 外壳参数化 CAD 脚本 + 自动同步的 mechanical_params.{py,scad}
+├── firmware/                  # 嵌入式固件工程（bsp/board_pins.h 自动生成 + drivers/app/bringup）
+├── software/                  # 配套软件工程（protocol / transport / mock / app / tests）
 ├── audit/                     # 视觉审计图 + 5大专项独立盲审报告 + lessons.md
 └── production/                # 最终交付包（Gerber / BOM / CPL / PCB STEP / 外壳 STL & STEP）
 ```
 
 ## 五、发布到 npmjs.com（注册账号后 1 步搞定）
 
-仓库已内置 [package.json](./package.json) 与自动发布工作流 [.github/workflows/publish-npm.yml](./.github/workflows/publish-npm.yml)：
-- **方式 A（手动发布）**：`npm login && npm publish --access public`
-- **方式 B（Tag 自动发布）**：在 GitHub 仓库 Settings → Secrets 中添加 `NPM_TOKEN`，然后推 Tag：`git tag v0.2.0 && git push origin v0.2.0`
+仓库已内置 [package.json](./package.json)、端到端自动化测试（`npm test`）与自动发布工作流 [.github/workflows/publish-npm.yml](./.github/workflows/publish-npm.yml)：
+- **方式 A（手动发布）**：`npm test && npm login && npm publish --access public`
+- **方式 B（Tag 自动发布）**：在 GitHub 仓库 Settings → Secrets 中添加 `NPM_TOKEN`，然后推 Tag：`git tag v0.3.0 && git push origin v0.3.0`
 
 ## License
 

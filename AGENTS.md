@@ -7,7 +7,7 @@
   - `contracts/pinmap.json`：硬件 PCB ↔ 嵌入式固件（引脚、有效电平、外设地址、ADC 分压比、Strapping 约束）
   - `contracts/mechanical.json`：硬件 PCB ↔ 外壳结构（外形尺寸、圆角、安装孔坐标、接口开口、器件限高）
   - `contracts/protocol.md`：嵌入式固件 ↔ 配套软件/App/上位机（帧格式、指令集、状态字段、错误码、Mock 规范）
-- **任何一端修改引脚、接口位置或通信字段时，必须先更新对应契约文件再同步其他端，严禁口头变更导致软硬脱节。**
+- **任何一端修改引脚、接口位置或通信字段时，必须先更新对应契约文件，执行 `fabloom validate --strict` 校验无误后通过 `fabloom codegen` 同步生成跨端代码（`firmware/bsp/board_pins.h` 与 `enclosure/mechanical_params.{py,scad}`），严禁口头变更导致软硬脱节。**
 
 ## 2. 选型与原厂防幻觉（硬件）
 - 贴片器件优先选用**嘉立创基础库（Basic Part）**并核对实时库存；常规阻容优先统一 `0603` 或 `0805` 封装（手焊板优先 `0805`，高密度板按需用 `0402`）。
