@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
 """
-Unified cross-platform CLI entry point for ai-hw-workbench.
-- Run with no arguments (`python3 hw.py`) for an interactive guided menu.
-- Pass a subcommand (`doctor`, `install`, `new`, `daemon`, `render`) for non-interactive automation.
+FabLoom — Unified cross-platform CLI entry point (`fabloom` / `fl` / `hw`).
+- Run with no arguments (`fabloom` or `python3 hw.py`) for an interactive guided menu.
+- Pass a subcommand (`init`, `new`, `doctor`, `install`, `daemon`, `render`) for non-interactive automation.
 Uses Python 3 standard library only.
 """
 
 import argparse
 import json
-import os
 import shutil
 import subprocess
 import sys
@@ -25,6 +24,14 @@ SCRIPT_RENDER = REPO_ROOT / "skills" / "hw-product-flow" / "scripts" / "render_e
 def _run_py(script: Path, extra_args: list[str]) -> int:
     res = subprocess.run([sys.executable, str(script), *extra_args])
     return res.returncode
+
+
+def _is_inside_repo(target: Path) -> bool:
+    try:
+        target.resolve().relative_to(REPO_ROOT.resolve())
+        return True
+    except ValueError:
+        return False
 
 
 def _prompt(label: str, default: str = "") -> str:
@@ -67,14 +74,36 @@ def _print_mcp_hint() -> None:
     print(json.dumps(mcp_cfg, indent=2, ensure_ascii=False))
 
 
+def _scaffold_project(proj_path: str, proj_name: str, embed: bool, force: bool = False) -> int:
+    resolved = Path(proj_path).resolve()
+    if _is_inside_repo(resolved) and not force:
+        print(
+            f"[WARN] Target '{resolved}' is inside the FabLoom package/repo directory.\n"
+            "       Create product projects outside FabLoom (e.g. `mkdir ../my_product && cd ../my_product && fabloom init`),\n"
+            "       or pass --force to override.",
+            file=sys.stderr,
+        )
+        return 1
+
+    cmd = [str(resolved)]
+    if proj_name:
+        cmd += ["--name", proj_name]
+    if embed:
+        cmd.append("--embed-skill")
+    rc = _run_py(SCRIPT_INIT, cmd)
+    if rc == 0:
+        print(f"\nNext: Open '{resolved}' in your AI Agent (no need to open the FabLoom repo).")
+    return rc
+
+
 def wizard_install() -> int:
-    print("\n=== Install Skills Wizard ===")
+    print("\n=== FabLoom: Install Skills Wizard ===")
     mode_choice = _prompt("Install mode: [1] Global (all AI agents)  [2] Embed into a project", "1")
     mode = "project" if mode_choice == "2" else "global"
 
     cmd = ["--mode", mode]
     if mode == "project":
-        target = _prompt("Target project directory (e.g. ./my_board_v1)")
+        target = _prompt("Target project directory (e.g. ../my_product_v1)")
         if not target:
             print("Cancelled: project directory is required.")
             return 1
@@ -84,7 +113,7 @@ def wizard_install() -> int:
     if include_ext:
         cmd.append("--include-external")
 
-    use_link = _prompt_yn("Use symlink/junction for local workbench skills?", False)
+    use_link = _prompt_yn("Use symlink/junction for local FabLoom skills?", False)
     if use_link:
         cmd.append("--link")
 
@@ -99,29 +128,26 @@ def wizard_install() -> int:
 
 
 def wizard_new_project() -> int:
-    print("\n=== Create New Hardware Project ===")
-    proj_path = _prompt("Project path (e.g. ./my_board_v1)")
+    print("\n=== FabLoom: Create / Initialize Hardware Project ===")
+    default_dir = "." if not _is_inside_repo(Path.cwd()) else "../my_product_v1"
+    proj_path = _prompt("Project path", default_dir)
     if not proj_path:
         print("Cancelled: project path is required.")
         return 1
-    default_name = Path(proj_path).name
+    default_name = Path(proj_path).resolve().name
     proj_name = _prompt("Project name", default_name)
-    embed = _prompt_yn("Embed AGENTS.md, CLAUDE.md, .mcp.template.json & all 4 workbench skills into project?", True)
-
-    cmd = [proj_path, "--name", proj_name]
-    if embed:
-        cmd.append("--embed-skill")
-    return _run_py(SCRIPT_INIT, cmd)
+    embed = _prompt_yn("Embed AGENTS.md, CLAUDE.md, .mcp.template.json & all 4 FabLoom skills into project?", True)
+    return _scaffold_project(proj_path, proj_name, embed)
 
 
 def interactive_menu() -> int:
     while True:
         print("\n==========================================")
-        print("  ai-hw-workbench  (Cross-Platform CLI)")
+        print("  FabLoom  (Full-Stack Hardware CLI)")
         print("==========================================")
         print("  [1] Environment check (doctor)")
         print("  [2] Install skills & MCP guide (install)")
-        print("  [3] Create new hardware project (new)")
+        print("  [3] Initialize / create hardware project (init / new)")
         print("  [4] Start / check EasyEDA daemon (daemon)")
         print("  [0] Exit")
         try:
@@ -149,24 +175,31 @@ def main() -> int:
         return interactive_menu()
 
     parser = argparse.ArgumentParser(
-        prog="hw.py",
-        description="Unified cross-platform CLI for ai-hw-workbench. Run with no args for interactive menu.",
+        prog="fabloom",
+        description="FabLoom — Cross-platform CLI for full-stack AI hardware products. Run with no args for interactive menu.",
     )
     sub = parser.add_subparsers(dest="command")
 
-    sub.add_parser("doctor", help="Check local environment tools (Git, Node, Ngspice, KiCad, EasyEDA, Python+Pillow)")
+    p_init = sub.add_parser("init", help="Initialize current directory (or target dir) as a FabLoom product project")
+    p_init.add_argument("project_path", nargs="?", default=".", help="Target directory (default: current directory '.')")
+    p_init.add_argument("--name", default="", help="Project name (defaults to folder name)")
+    p_init.add_argument("--no-embed", action="store_true", help="Do not copy AGENTS.md / CLAUDE.md / 4 skills into the project")
+    p_init.add_argument("--force", action="store_true", help="Allow initializing even inside the FabLoom repo")
 
-    p_inst = sub.add_parser("install", help="Install hw-product-flow (and optional external skills)")
+    p_new = sub.add_parser("new", help="Create a new full-stack hardware product project at <project_path>")
+    p_new.add_argument("project_path", help="Destination project directory (e.g. ../my_product_v1)")
+    p_new.add_argument("--name", default="", help="Project name (defaults to folder name)")
+    p_new.add_argument("--embed-skill", action="store_true", help="Embed AGENTS.md, CLAUDE.md, and all 4 FabLoom skills")
+    p_new.add_argument("--force", action="store_true", help="Allow creating even inside the FabLoom repo")
+
+    sub.add_parser("doctor", help="Check local environment tools (Git, Node, Ngspice, KiCad, EasyEDA, CAD, Firmware)")
+
+    p_inst = sub.add_parser("install", help="Install FabLoom skills (and optional external skills)")
     p_inst.add_argument("--mode", choices=["global", "project"], default="global")
     p_inst.add_argument("--target", default="")
     p_inst.add_argument("--include-external", action="store_true")
     p_inst.add_argument("--link", action="store_true")
     p_inst.add_argument("--dry-run", action="store_true")
-
-    p_new = sub.add_parser("new", help="Create a full-stack hardware product workspace (hardware/enclosure/firmware/software)")
-    p_new.add_argument("project_path", help="Destination project directory")
-    p_new.add_argument("--name", default="", help="Project name (defaults to folder name)")
-    p_new.add_argument("--embed-skill", action="store_true", help="Embed AGENTS.md, CLAUDE.md, and all 4 workbench skills")
 
     p_daemon = sub.add_parser("daemon", help="Ensure easyeda daemon is running and check live health")
     p_daemon.add_argument("--exe", default="", help="Explicit path to easyeda CLI binary")
@@ -180,6 +213,10 @@ def main() -> int:
 
     args = parser.parse_args()
 
+    if args.command == "init":
+        return _scaffold_project(args.project_path, args.name, embed=(not args.no_embed), force=args.force)
+    if args.command == "new":
+        return _scaffold_project(args.project_path, args.name, embed=args.embed_skill, force=args.force)
     if args.command == "doctor":
         return _run_py(SCRIPT_CHECK_ENV, [])
     if args.command == "install":
@@ -193,13 +230,6 @@ def main() -> int:
         if args.dry_run:
             cmd.append("--dry-run")
         return _run_py(SCRIPT_INSTALL, cmd)
-    if args.command == "new":
-        cmd = [args.project_path]
-        if args.name:
-            cmd += ["--name", args.name]
-        if args.embed_skill:
-            cmd.append("--embed-skill")
-        return _run_py(SCRIPT_INIT, cmd)
     if args.command == "daemon":
         cmd = ["--port", str(args.port)]
         if args.exe:

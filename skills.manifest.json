@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.0",
-  "description": "Portable dependency manifest for ai-hw-workbench (Hardware PCB + Enclosure CAD + Embedded Firmware + Companion Software).",
+  "description": "Portable dependency manifest for FabLoom (Hardware PCB + Enclosure CAD + Embedded Firmware + Companion Software).",
   "skills": [
     {
       "name": "hw-product-flow",

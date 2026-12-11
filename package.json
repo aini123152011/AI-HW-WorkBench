@@ -1,0 +1,48 @@
+{
+  "name": "fabloom",
+  "version": "0.2.0",
+  "description": "Cross-platform AI workbench that weaves Hardware PCB, Enclosure CAD, Embedded Firmware, and Companion Software into shippable physical products.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "fabloom": "bin/fabloom.mjs",
+    "fl": "bin/fabloom.mjs",
+    "hw": "bin/fabloom.mjs"
+  },
+  "files": [
+    "AGENTS.md",
+    "LICENSE",
+    "README.md",
+    "bin/",
+    "hw.py",
+    "install.py",
+    "mcp.template.json",
+    "scripts/",
+    "skills/",
+    "skills.manifest.json"
+  ],
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "keywords": [
+    "ai-agent",
+    "hardware",
+    "pcb",
+    "kicad",
+    "easyeda",
+    "jlcpcb",
+    "embedded",
+    "enclosure",
+    "cad",
+    "skills",
+    "mcp"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/aini123152011/AI-HW-WorkBench.git"
+  },
+  "homepage": "https://github.com/aini123152011/AI-HW-WorkBench#readme",
+  "bugs": {
+    "url": "https://github.com/aini123152011/AI-HW-WorkBench/issues"
+  }
+}

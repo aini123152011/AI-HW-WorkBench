@@ -159,13 +159,13 @@ def main() -> int:
             home / ".codex" / "skills",
             home / ".gemini" / "antigravity" / "skills",
         ]
-        print("=== Installing ai-hw-workbench (Mode: global) ===")
+        print("=== Installing FabLoom (Mode: global) ===")
     else:
         if not args.target:
             print("ERROR: --target is required when --mode project is used.", file=sys.stderr)
             return 1
         target_dir = Path(args.target).resolve()
-        print(f"=== Embedding ai-hw-workbench into Project: {target_dir} ===")
+        print(f"=== Embedding FabLoom into Project: {target_dir} ===")
         if not args.dry_run:
             target_dir.mkdir(parents=True, exist_ok=True)
         target_roots = [target_dir / ".agents" / "skills"]
@@ -197,7 +197,7 @@ def main() -> int:
     finally:
         temp_ctx.cleanup()
 
-    print("\nDone. Run 'python scripts/check_env.py' to verify local tools.")
+    print("\nDone. Run 'fabloom doctor' (or 'python3 hw.py doctor') to verify local tools.")
     return 0
 
 

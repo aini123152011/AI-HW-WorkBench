@@ -69,7 +69,7 @@ def check_python_module(label: str, module_name: str, hint: str) -> None:
 
 
 def main() -> int:
-    print("=== ai-hw-workbench Environment Readiness Check ===")
+    print("=== FabLoom Environment Readiness Check ===")
     print("\n-- Core Runtime --")
     check_tool("Git", ["git"], "Required for --include-external git skills")
     check_tool("Node.js", ["node"], "Required for MCP servers & easyeda-api bridge")
