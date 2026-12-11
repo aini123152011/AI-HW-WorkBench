@@ -21,6 +21,11 @@ import sys
 from pathlib import Path
 from typing import Any
 
+if __package__:
+    from .protocol_contract import parse_protocol
+else:
+    from protocol_contract import parse_protocol
+
 C_IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 I2C_ADDR_RE = re.compile(r"^0x[0-9A-Fa-f]{2}$")
 PLACEHOLDER_RE = re.compile(r"<[^>\n]+>")
@@ -28,6 +33,10 @@ PLACEHOLDER_RE = re.compile(r"<[^>\n]+>")
 VALID_DIRECTIONS = {"INPUT", "OUTPUT", "BIDIR", "ANALOG", "POWER", "ALT"}
 VALID_ACTIVE_LEVELS = {"HIGH", "LOW", "NONE"}
 VALID_EDGES = {"left", "right", "top", "bottom", "front", "back", "internal"}
+
+
+def _finite_number(value: Any) -> bool:
+    return type(value) in (int, float) and math.isfinite(value)
 
 
 class ValidationReport:
@@ -81,16 +90,64 @@ def _load_json(path: Path, scope: str, report: ValidationReport) -> dict[str, An
     return data
 
 
+def _reviewed_pin_names(mcu: dict[str, Any], report: ValidationReport) -> set[str] | None:
+    if "reviewed_pinout" not in mcu:
+        return None
+    field = "mcu.reviewed_pinout"
+    profile = mcu["reviewed_pinout"]
+    if not isinstance(profile, dict):
+        report.error("pinmap.json", f"{field} must be an object")
+        return None
+    for key in ("part", "package", "source"):
+        value = profile.get(key)
+        if not isinstance(value, str) or not value.strip():
+            report.error("pinmap.json", f"{field}.{key} must be a non-empty string")
+        elif key in ("part", "package") and value != mcu.get(key):
+            report.error("pinmap.json", f"{field}.{key} {value!r} does not match mcu.{key} {mcu.get(key)!r}")
+    pins = profile.get("pins")
+    if not isinstance(pins, list) or not pins:
+        report.error("pinmap.json", f"{field}.pins must be a non-empty list of pin names")
+        return None
+    names: set[str] = set()
+    for idx, pin in enumerate(pins):
+        if not isinstance(pin, str) or not pin.strip():
+            report.error("pinmap.json", f"{field}.pins[{idx}] must be a non-empty pin name")
+        else:
+            names.add(pin.strip().upper())
+    return names
+
+
+def _checked_pin_name(raw: Any, field: str, part: str, reviewed: set[str] | None, report: ValidationReport) -> str:
+    if type(raw) is int:  # Existing contracts can use numeric GPIO identifiers.
+        raw = str(raw)
+    if not isinstance(raw, str) or not raw.strip():
+        return ""
+    name = raw.strip()
+    canonical = name.upper()
+    if (
+        part.startswith("ESP32") and re.fullmatch(r"P[A-Z][_.]?\d+", canonical)
+        or part.startswith("STM32") and re.fullmatch(r"GPIO\d+", canonical)
+    ):
+        report.error("pinmap.json", f"{field} '{name}' has a pin naming convention inconsistent with MCU '{part}'")
+    if reviewed is not None and canonical not in reviewed:
+        report.error("pinmap.json", f"{field} '{name}' is missing from mcu.reviewed_pinout.pins for '{part}'")
+    return name
+
+
 def validate_pinmap(data: dict[str, Any], report: ValidationReport) -> None:
     scope = "pinmap.json"
     report.checks_run += 1
 
     mcu = data.get("mcu")
-    if not isinstance(mcu, dict) or not str(mcu.get("part", "")).strip():
+    part = mcu.get("part") if isinstance(mcu, dict) else None
+    reviewed = _reviewed_pin_names(mcu, report) if isinstance(mcu, dict) else None
+    if not isinstance(part, str) or not part.strip():
         report.error(scope, "'mcu.part' must be a non-empty string")
+        part = ""
     else:
+        part = part.strip().upper()
         vdd = mcu.get("vdd_v")
-        if not isinstance(vdd, (int, float)) or vdd <= 0 or vdd > 24:
+        if not _finite_number(vdd) or vdd <= 0 or vdd > 24:
             report.error(scope, f"'mcu.vdd_v' must be a positive voltage (got {vdd!r})")
 
     rails = data.get("power_rails")
@@ -126,7 +183,7 @@ def validate_pinmap(data: dict[str, Any], report: ValidationReport) -> None:
             if not isinstance(pin, dict):
                 report.error(scope, f"pins[{idx}] must be an object")
                 continue
-            mcu_pin = str(pin.get("mcu_pin", "")).strip()
+            mcu_pin = _checked_pin_name(pin.get("mcu_pin"), f"pins[{idx}].mcu_pin", part, reviewed, report)
             net = str(pin.get("net", "")).strip()
             macro = str(pin.get("firmware_macro", "")).strip()
             direction = str(pin.get("direction", "")).strip().upper()
@@ -212,7 +269,7 @@ def validate_pinmap(data: dict[str, Any], report: ValidationReport) -> None:
             if not isinstance(ch, dict):
                 report.error(scope, f"adc_channels[{idx}] must be an object")
                 continue
-            mcu_pin = str(ch.get("mcu_pin", "")).strip()
+            mcu_pin = _checked_pin_name(ch.get("mcu_pin"), f"adc_channels[{idx}].mcu_pin", part, reviewed, report)
             macro = str(ch.get("firmware_macro", "")).strip()
             net = str(ch.get("net", "")).strip()
             ratio = ch.get("divider_ratio")
@@ -253,6 +310,8 @@ def validate_mechanical(data: dict[str, Any], report: ValidationReport) -> None:
 
     if data.get("units") != "mm":
         report.error(scope, f"'units' must be 'mm' (got {data.get('units')!r})")
+    if data.get("origin", "pcb_bottom_left") != "pcb_bottom_left":
+        report.error(scope, f"Unsupported PCB origin {data['origin']!r}; expected 'pcb_bottom_left'")
 
     pcb = data.get("pcb")
     if not isinstance(pcb, dict):
@@ -266,19 +325,19 @@ def validate_mechanical(data: dict[str, Any], report: ValidationReport) -> None:
     top_h = pcb.get("max_component_height_top_mm", 0.0)
     bot_h = pcb.get("max_component_height_bottom_mm", 0.0)
 
-    if not isinstance(w, (int, float)) or w <= 0:
+    if not _finite_number(w) or w <= 0:
         report.error(scope, f"'pcb.width_mm' must be > 0 (got {w!r})")
         return
-    if not isinstance(h, (int, float)) or h <= 0:
+    if not _finite_number(h) or h <= 0:
         report.error(scope, f"'pcb.height_mm' must be > 0 (got {h!r})")
         return
-    if not isinstance(r, (int, float)) or r < 0 or r > min(w, h) / 2.0:
+    if not _finite_number(r) or r < 0 or r > min(w, h) / 2.0:
         report.error(scope, f"'pcb.corner_radius_mm' ({r!r}) must be between 0 and {min(w, h) / 2.0:.2f}")
-    if not isinstance(t, (int, float)) or t <= 0 or t > 5.0:
+    if not _finite_number(t) or t <= 0 or t > 5.0:
         report.error(scope, f"'pcb.thickness_mm' ({t!r}) must be in (0, 5.0] mm")
-    if not isinstance(top_h, (int, float)) or top_h < 0:
+    if not _finite_number(top_h) or top_h < 0:
         report.error(scope, "'pcb.max_component_height_top_mm' must be >= 0")
-    if not isinstance(bot_h, (int, float)) or bot_h < 0:
+    if not _finite_number(bot_h) or bot_h < 0:
         report.error(scope, "'pcb.max_component_height_bottom_mm' must be >= 0")
 
     holes = data.get("mounting_holes", [])
@@ -300,8 +359,8 @@ def validate_mechanical(data: dict[str, Any], report: ValidationReport) -> None:
             y = hole.get("y_mm")
             drill = hole.get("drill_mm")
             keepout = hole.get("keepout_dia_mm", drill)
-            if not all(isinstance(v, (int, float)) for v in (x, y, drill, keepout)):
-                report.error(scope, f"Mounting hole '{hid}' coordinates/diameters must be numeric")
+            if not all(_finite_number(v) for v in (x, y, drill, keepout)):
+                report.error(scope, f"Mounting hole '{hid}' coordinates/diameters must be finite numbers")
                 continue
             if drill <= 0 or keepout < drill:
                 report.error(
@@ -345,28 +404,36 @@ def validate_mechanical(data: dict[str, Any], report: ValidationReport) -> None:
                 continue
             des = str(feat.get("designator", f"feat[{idx}]")).strip()
             edge = str(feat.get("edge", "")).strip().lower()
+            path = f"edge_features[{idx}] ('{des}')"
             if edge not in VALID_EDGES:
                 report.error(
                     scope,
-                    f"edge_features[{idx}] ('{des}') invalid edge '{edge}' (allowed: {sorted(VALID_EDGES)})",
+                    f"{path} invalid edge '{edge}' (allowed: {sorted(VALID_EDGES)})",
                 )
+            x, y = feat.get("center_x_mm"), feat.get("center_y_mm")
+            if not _finite_number(x) or not _finite_number(y):
+                report.error(scope, f"{path} center_x_mm and center_y_mm must be finite numbers in mm")
+                continue
+            if not _finite_number(feat.get("center_z_above_pcb_mm", 0.0)):
+                report.error(scope, f"{path} center_z_above_pcb_mm must be a finite number in mm")
             cw = feat.get("cutout_width_mm")
             ch = feat.get("cutout_height_mm")
-            if not isinstance(cw, (int, float)) or cw <= 0 or not isinstance(ch, (int, float)) or ch <= 0:
-                report.error(
-                    scope,
-                    f"edge_features[{idx}] ('{des}') cutout_width_mm and cutout_height_mm must be > 0",
-                )
+            if not _finite_number(cw) or cw <= 0 or not _finite_number(ch) or ch <= 0:
+                report.error(scope, f"{path} cutout_width_mm and cutout_height_mm must be finite and > 0")
                 continue
-            if edge in ("left", "right") and cw > h:
+            # The footprint origin may sit inboard or overhang. Only its along-edge projection is bounded.
+            if edge in ("left", "right"):
+                axis, center, length = "y", y, h
+            elif edge in ("top", "bottom"):
+                axis, center, length = "x", x, w
+            else:
+                continue
+            start, end = center - cw / 2.0, center + cw / 2.0
+            if start < -1e-6 or end > length + 1e-6:
                 report.error(
                     scope,
-                    f"edge_features[{idx}] ('{des}') cutout_width_mm ({cw}mm) exceeds PCB height ({h}mm)",
-                )
-            if edge in ("top", "bottom") and cw > w:
-                report.error(
-                    scope,
-                    f"edge_features[{idx}] ('{des}') cutout_width_mm ({cw}mm) exceeds PCB width ({w}mm)",
+                    f"{path} {edge} edge opening along {axis}: expected [0, {length:g}] mm; "
+                    f"actual [{start:g}, {end:g}] mm (center {center:g}, width {cw:g} mm)",
                 )
 
     enc = data.get("enclosure")
@@ -384,9 +451,26 @@ def validate_mechanical(data: dict[str, Any], report: ValidationReport) -> None:
         report.error(scope, "'enclosure' section must be an object")
 
 
+def _has_companion(project_dir: Path, report: ValidationReport) -> bool:
+    scope_path = project_dir / "contracts" / "scope.json"
+    if not scope_path.exists():
+        return True
+    data = _load_json(scope_path, "scope.json", report)
+    if data is None:
+        return True
+    companion = data.get("companion")
+    if not isinstance(companion, bool):
+        report.error("scope.json", "'companion' must be true or false")
+        return True
+    if not companion and not (isinstance(data.get("reason"), str) and data["reason"].strip()):
+        report.error("scope.json", "'reason' must explain why this product has no companion software")
+    return companion
+
+
 def validate_markdown_contracts(project_dir: Path, report: ValidationReport) -> None:
     spec_path = project_dir / "spec.md"
     proto_path = project_dir / "contracts" / "protocol.md"
+    has_companion = _has_companion(project_dir, report)
 
     report.checks_run += 1
     if not spec_path.is_file():
@@ -394,16 +478,25 @@ def validate_markdown_contracts(project_dir: Path, report: ValidationReport) -> 
     else:
         spec_txt = spec_path.read_text(encoding="utf-8")
         _check_placeholders("spec.md", spec_txt, report)
-        for contract_ref in ("contracts/pinmap.json", "contracts/mechanical.json", "contracts/protocol.md"):
+        contract_refs = ["contracts/pinmap.json", "contracts/mechanical.json"]
+        if has_companion:
+            contract_refs.append("contracts/protocol.md")
+        for contract_ref in contract_refs:
             if contract_ref not in spec_txt:
                 report.warn("spec.md", f"spec.md does not reference '{contract_ref}'")
 
+    if not has_companion:
+        return
     report.checks_run += 1
     if not proto_path.is_file():
         report.error("protocol.md", "Missing required protocol contract 'contracts/protocol.md'")
     else:
-        proto_txt = proto_path.read_text(encoding="utf-8")
+        proto_txt = proto_path.read_text(encoding="utf-8-sig")
         _check_placeholders("protocol.md", proto_txt, report)
+        try:
+            parse_protocol(proto_txt)
+        except ValueError as exc:
+            report.error("protocol.md", str(exc))
         if "selftest" not in proto_txt.lower():
             report.warn("protocol.md", "No 'selftest' command found in protocol.md (recommended for Bring-Up)")
         if "mock" not in proto_txt.lower():

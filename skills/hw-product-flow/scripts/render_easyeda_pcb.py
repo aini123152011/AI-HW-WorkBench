@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 from pathlib import Path
 from typing import Any
@@ -38,13 +39,95 @@ FONT_CANDIDATES = [
 
 
 def _extract_json(path: str) -> dict[str, Any]:
-    with open(path, encoding="utf-8") as f:
-        raw = f.read()
-    start = raw.find("{")
-    end = raw.rfind("}")
-    if start == -1 or end == -1:
-        raise ValueError(f"No JSON object found in {path}")
-    return json.loads(raw[start : end + 1])
+    raw = Path(path).read_text(encoding="utf-8-sig").strip()
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        # Older CLI logs can have a banner around the JSON object.
+        start, end = raw.find("{"), raw.rfind("}")
+        if start == -1 or raw.startswith(("{", "[")):
+            raise
+        data = json.loads(raw[start : end + 1])
+    if not isinstance(data, dict) or data.get("ok") is False:
+        raise ValueError("Expected a successful EasyEDA object export")
+    result = data.get("result", data)
+    if not isinstance(result, dict):
+        raise ValueError("Expected an object in result")
+    return result
+
+
+def _finite(value: Any) -> bool:
+    return type(value) in (int, float) and math.isfinite(value)
+
+
+def _records(parent: dict[str, Any], name: str, path: str) -> list[dict[str, Any]]:
+    items = parent.get(name)
+    if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
+        raise ValueError(f"{path}.{name} must be an explicit list of objects (use [] for zero)")
+    return items
+
+
+def _check_bbox(box: Any, path: str) -> None:
+    if (not isinstance(box, dict) or not all(_finite(box.get(k)) for k in ("minX", "minY", "maxX", "maxY"))
+            or box["minX"] >= box["maxX"] or box["minY"] >= box["maxY"]):
+        raise ValueError(f"{path}.bbox must have finite bounds and positive area")
+
+
+def _check_position_and_size(item: dict[str, Any], path: str, dimensions: tuple[str, ...]) -> None:
+    if not all(_finite(item.get(k)) for k in ("x", "y")):
+        raise ValueError(f"{path}.x and .y must be finite board coordinates")
+    for key in dimensions:
+        if not _finite(item.get(key)) or item[key] <= 0:
+            raise ValueError(f"{path}.{key} must be a positive finite dimension")
+
+
+def _check_pcb_export(pcb: dict[str, Any]) -> None:
+    outline = pcb.get("outline")
+    points = outline.get("points") if isinstance(outline, dict) else None
+    if (not isinstance(points, list) or len(points) < 3
+            or not all(isinstance(p, list) and len(p) == 2 and all(_finite(v) for v in p) for p in points)):
+        raise ValueError("pcb.outline.points must describe a polygon with finite [x, y] vertices in mil")
+    twice_area = sum(x * points[i - 1][1] - y * points[i - 1][0] for i, (x, y) in enumerate(points))
+    if twice_area == 0:
+        raise ValueError("pcb.outline.points must enclose a non-zero area")
+
+    for i, comp in enumerate(_records(pcb, "components", "pcb")):
+        path = f"pcb.components[{i}]"
+        _check_bbox(comp.get("bbox"), path)
+        if comp.get("layer", 1) not in (1, 2):
+            raise ValueError(f"{path}.layer must identify the component side (1 or 2)")
+        for j, pad in enumerate(_records(comp, "pads", path)):
+            pad_path = f"{path}.pads[{j}]"
+            _check_position_and_size(pad, pad_path, ("width", "height"))
+            if pad.get("layer", comp.get("layer", 1)) not in (1, 2, 11, 12):
+                raise ValueError(f"{pad_path}.layer does not identify a supported pad layer")
+
+    copper = pcb.get("copper")
+    if not isinstance(copper, dict):
+        raise ValueError("pcb.copper is missing or invalid. Export with pcb dump --include-copper")
+    if "availability" in copper:
+        availability = copper["availability"]
+        if not isinstance(availability, dict) or availability.get("vias") != "available":
+            raise ValueError("pcb.copper.availability.vias must be 'available' for the via check")
+    for i, via in enumerate(_records(copper, "vias", "pcb.copper")):
+        _check_position_and_size(via, f"pcb.copper.vias[{i}]", ("diameter",))
+    for name in ("lines", "fills"):
+        if name in copper:
+            _records(copper, name, "pcb.copper")
+
+
+def _check_silk_export(silks: dict[str, Any]) -> None:
+    texts = _records(silks, "texts", "silks")
+    if "count" in silks and (type(silks["count"]) is not int or silks["count"] != len(texts)):
+        raise ValueError("silks.count must match the number of exported texts")
+    for i, text in enumerate(texts):
+        path = f"silks.texts[{i}]"
+        if not isinstance(text.get("visible", True), bool):
+            raise ValueError(f"{path}.visible must be true or false")
+        if text.get("visible", True):
+            _check_bbox(text.get("bbox"), path)
+            if text.get("layer", 3) not in (3, 4):
+                raise ValueError(f"{path}.layer must identify a silkscreen side (3 or 4)")
 
 
 def _find_mono_font_path() -> str | None:
@@ -68,8 +151,11 @@ def _boxes_overlap(
 
 
 def audit_redlines(pcb: dict[str, Any], silks: dict[str, Any]) -> dict[str, Any]:
+    silks = silks.get("result", silks)
+    _check_pcb_export(pcb)
+    _check_silk_export(silks)
     silk_entries: list[dict[str, Any]] = []
-    texts = silks.get("result", silks).get("texts", [])
+    texts = silks["texts"]
     for idx, s in enumerate(texts):
         if not s.get("visible", True):
             continue
@@ -105,14 +191,14 @@ def audit_redlines(pcb: dict[str, Any], silks: dict[str, Any]) -> dict[str, Any]
             hw = float(p.get("width", 40)) / 2.0
             hh = float(p.get("height", 40)) / 2.0
             p_layer = p.get("layer", 11 if p.get("hole") else comp_layer)
-            pad_name = f"{des}.{p.get('number', p_idx + 1)}"
+            pad_name = f"{des}.{p.get('padNumber', p.get('number', p_idx + 1))}"
             pad_rects.append((pad_name, p_layer, (px - hw, py - hh, px + hw, py + hh)))
 
-    via_rects: list[tuple[str, tuple[float, float, float, float]]] = []
+    via_circles: list[tuple[str, float, float, float]] = []
     for idx, v in enumerate(pcb.get("copper", {}).get("vias", [])):
         vx, vy = float(v["x"]), float(v["y"])
         vr = float(v.get("diameter", 24)) / 2.0
-        via_rects.append((str(v.get("id", f"via_{idx}")), (vx - vr, vy - vr, vx + vr, vy + vr)))
+        via_circles.append((str(v.get("primitiveId", v.get("id", f"via_{idx}"))), vx, vy, vr))
 
     silk_overlaps: list[str] = []
     silk_on_pads: list[str] = []
@@ -130,7 +216,7 @@ def audit_redlines(pcb: dict[str, Any], silks: dict[str, Any]) -> dict[str, Any]
         is_bottom_silk = si["layer"] == 4
         for pad_name, p_layer, prect in pad_rects:
             same_side = (
-                p_layer in (None, 11)
+                p_layer in (11, 12)
                 or (is_bottom_silk and p_layer == 2)
                 or (not is_bottom_silk and p_layer == 1)
             )
@@ -138,8 +224,10 @@ def audit_redlines(pcb: dict[str, Any], silks: dict[str, Any]) -> dict[str, Any]
                 silk_on_pads.append(f"'{si['text']}' overlaps pad {pad_name}")
                 violating_silk_indices.add(si["index"])
 
-        for via_id, vrect in via_rects:
-            if _boxes_overlap(si["rect"], vrect):
+        x0, y0, x1, y1 = si["rect"]
+        for via_id, vx, vy, radius in via_circles:
+            dx, dy = max(x0 - vx, 0, vx - x1), max(y0 - vy, 0, vy - y1)
+            if math.hypot(dx, dy) < radius:
                 silk_on_vias.append(f"'{si['text']}' overlaps {via_id}")
                 violating_silk_indices.add(si["index"])
 
@@ -166,24 +254,16 @@ def audit_redlines(pcb: dict[str, Any], silks: dict[str, Any]) -> dict[str, Any]
     }
 
 
-def render_pcb(
-    dump_path: str,
-    silk_path: str,
+def _draw_board(
+    pcb: dict[str, Any],
+    silks: dict[str, Any],
+    audit: dict[str, Any],
     out_path: str,
-    scale: float = 1.4,
-    report_json: str = "",
-) -> dict[str, Any]:
-    pcb = _extract_json(dump_path)
-    silks = _extract_json(silk_path)
-    audit = audit_redlines(pcb, silks)
-
-    outline_pts = pcb.get("outline", {}).get("points", [])
-    if outline_pts:
-        xs = [p[0] for p in outline_pts]
-        ys = [p[1] for p in outline_pts]
-        minx, maxx, miny, maxy = min(xs), max(xs), min(ys), max(ys)
-    else:
-        minx, maxx, miny, maxy = 0.0, 1500.0, 0.0, 680.0
+    scale: float,
+) -> None:
+    outline_pts = pcb["outline"]["points"]
+    xs, ys = zip(*outline_pts)
+    minx, maxx, miny, maxy = min(xs), max(xs), min(ys), max(ys)
 
     pad_px = 110
     w_img = int((maxx - minx) * scale) + 2 * pad_px
@@ -319,7 +399,7 @@ def render_pcb(
                 font_cache[sz] = ImageFont.load_default()
         return font_cache[sz]
 
-    texts = silks.get("result", silks).get("texts", [])
+    texts = silks["texts"]
     for idx, s in enumerate(texts):
         if not s.get("visible", True):
             continue
@@ -340,28 +420,35 @@ def render_pcb(
     img.save(str(out_file))
     print(f"Saved: {out_file}")
 
-    summary = {
-        "passed": audit["passed"],
-        "totalViolations": audit["totalViolations"],
-        "silkToSilk": audit["silkToSilk"],
-        "silkOnPad": audit["silkOnPad"],
-        "silkOnVia": audit["silkOnVia"],
-        "courtyardOverlaps": audit["courtyardOverlaps"],
+
+def render_pcb(
+    dump_path: str,
+    silk_path: str,
+    out_path: str,
+    scale: float = 1.4,
+    report_json: str = "",
+) -> dict[str, Any]:
+    summary: dict[str, Any] = {
+        "status": "incomplete", "passed": False, "totalViolations": None, "inputErrors": [],
+        "geometryModel": "Visible silk text and component/pad envelopes (axis-aligned), circular vias; units mil",
     }
-    status_tag = "PASS" if summary["passed"] else "VIOLATIONS DETECTED"
-    print(
-        f"[AUDIT] Geometric Red-Line Check: {status_tag} "
-        f"(silk-silk={len(summary['silkToSilk'])}, silk-pad={len(summary['silkOnPad'])}, "
-        f"silk-via={len(summary['silkOnVia'])}, courtyard={len(summary['courtyardOverlaps'])})"
-    )
-    for cat, items in (
-        ("Silk-Silk", summary["silkToSilk"]),
-        ("Silk-Pad", summary["silkOnPad"]),
-        ("Silk-Via", summary["silkOnVia"]),
-        ("Courtyard", summary["courtyardOverlaps"]),
-    ):
-        for item in items[:10]:
-            print(f"  [!] {cat}: {item}")
+    try:
+        if not math.isfinite(scale) or scale <= 0:
+            raise ValueError("scale must be a positive finite number")
+        pcb = _extract_json(dump_path)
+        silks = _extract_json(silk_path)
+        audit = audit_redlines(pcb, silks)
+        _draw_board(pcb, silks, audit, out_path, scale)
+    except (OSError, ValueError, TypeError, KeyError, OverflowError) as exc:
+        summary["inputErrors"].append(str(exc))
+        print(f"[AUDIT] INCOMPLETE: {exc}")
+    else:
+        summary.update({k: v for k, v in audit.items() if k not in ("violatingSilkIndices", "violatingComponents")})
+        summary["status"] = "passed" if audit["passed"] else "violations"
+        print(f"[AUDIT] Geometric Red-Line Check: {summary['status'].upper()} ({summary['totalViolations']} violations)")
+        for category in ("silkToSilk", "silkOnPad", "silkOnVia", "courtyardOverlaps"):
+            for item in summary[category][:10]:
+                print(f"  [!] {category}: {item}")
 
     if report_json:
         rep_file = Path(report_json).resolve()
@@ -383,10 +470,12 @@ def main() -> int:
     parser.add_argument(
         "--strict",
         action="store_true",
-        help="Exit with code 1 if any silkscreen or courtyard red-line overlap is detected",
+        help="Exit 1 for overlaps; an incomplete or unsupported export exits 2 in all modes",
     )
     args = parser.parse_args()
     summary = render_pcb(args.dump_json, args.silk_json, args.out_png, args.scale, args.report_json)
+    if summary["status"] == "incomplete":
+        return 2
     if args.strict and not summary["passed"]:
         return 1
     return 0

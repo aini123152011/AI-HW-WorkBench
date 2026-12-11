@@ -1,0 +1,10 @@
+{
+  "requests": [
+    {"cmd": "info", "seq": 1},
+    {"cmd": "selftest", "seq": 2}
+  ],
+  "boards": {
+    "A": {"hw_rev": "v1.0", "i2c_addrs": ["0x44"]},
+    "B": {"hw_rev": "v1.1", "i2c_addrs": ["0x45"]}
+  }
+}

@@ -35,7 +35,7 @@
       "required": false,
       "sourceType": "git-single",
       "repo": "https://github.com/zhbi98/pcb-layout-design.git",
-      "branch": "main",
+      "commit": "f316a68016443b4a43d8813d4ab1062eeff29243",
       "description": "PCB layout, routing, copper pour, and pre-fab review methodology."
     },
     {
@@ -43,7 +43,7 @@
       "required": false,
       "sourceType": "git-multi",
       "repo": "https://github.com/aklofas/kicad-happy.git",
-      "branch": "main",
+      "commit": "6b9767e19979cdef91631573753b1547efdbeab9",
       "skillsSubdir": "skills",
       "description": "11 KiCad/EMC/SPICE/BOM/distributor analysis skills (bom, datasheets, digikey, element14, emc, jlcpcb, kicad, lcsc, mouser, pcbway, spice)."
     },
@@ -51,18 +51,22 @@
       "name": "easyeda-api",
       "required": false,
       "sourceType": "github-release-zip",
-      "url": "https://github.com/easyeda/easyeda-api-skill/releases/latest/download/easyeda-api-skill.zip",
+      "version": "v1.1.104",
+      "homepage": "https://github.com/easyeda/easyeda-api-skill/releases/tag/v1.1.104",
+      "url": "https://api.github.com/repos/easyeda/easyeda-api-skill/releases/assets/854782440",
+      "sha256": "fb1ccffc21a603b8f97c4ec9c7c3d91718ac086f1c3c8b6fd02d7f43892e472e",
       "extractDirName": "easyeda-api",
-      "postInstall": "npm install --omit=dev",
+      "postInstall": "npm ci --omit=dev --ignore-scripts",
       "description": "Official EasyEDA Pro API reference and WebSocket bridge skill."
     },
     {
       "name": "easyeda-agent",
       "required": false,
       "sourceType": "external-installer",
-      "homepage": "https://github.com/zhoushoujianwork/easyeda-agent",
-      "installWindows": "irm https://raw.githubusercontent.com/zhoushoujianwork/easyeda-agent/main/install.ps1 | iex",
-      "installPosix": "curl -fsSL https://raw.githubusercontent.com/zhoushoujianwork/easyeda-agent/main/install.sh | bash",
+      "version": "v1.25.2",
+      "homepage": "https://github.com/zhoushoujianwork/easyeda-agent/releases/tag/v1.25.2",
+      "installWindows": "$env:EASYEDA_VERSION = 'v1.25.2'; irm https://raw.githubusercontent.com/zhoushoujianwork/easyeda-agent/87bc690563209ef0f53366357198d89409ce2d79/install.ps1 | iex",
+      "installPosix": "curl -fsSL https://raw.githubusercontent.com/zhoushoujianwork/easyeda-agent/87bc690563209ef0f53366357198d89409ce2d79/install.sh | EASYEDA_VERSION=v1.25.2 bash",
       "description": "EasyEDA Pro live CLI, daemon, extension connector, and version-locked skill (installed via upstream installer so CLI and skill stay in sync)."
     }
   ],
@@ -70,14 +74,16 @@
     {
       "name": "jlcpcb",
       "package": "@jlcpcb/mcp",
-      "install": "npx -y @jlcpcb/mcp@latest",
-      "description": "JLCPCB/LCSC official component search (Basic/Extended, live stock, datasheets)."
+      "version": "0.5.0",
+      "install": "npx -y @jlcpcb/mcp@0.5.0",
+      "description": "Separately run component-search MCP from l3wi/jlc-cli for JLCPCB/LCSC parts."
     },
     {
       "name": "kicad",
       "repo": "https://github.com/mixelpixx/KiCAD-MCP-Server",
-      "build": "git clone https://github.com/mixelpixx/KiCAD-MCP-Server && cd KiCAD-MCP-Server && npm install && npm run build",
-      "description": "KiCad IPC API & CLI MCP server (MIT open source)."
+      "commit": "efb5ad6bfc19a165d156dc3615525d3f474d4acd",
+      "build": "git clone https://github.com/mixelpixx/KiCAD-MCP-Server && cd KiCAD-MCP-Server && git checkout --detach efb5ad6bfc19a165d156dc3615525d3f474d4acd && npm ci && npm run build",
+      "description": "Separately built KiCad IPC API and CLI MCP server."
     }
   ],
   "software": [

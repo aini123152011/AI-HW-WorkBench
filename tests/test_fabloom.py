@@ -90,7 +90,7 @@ class FabLoomEndToEndTests(unittest.TestCase):
             val_strict_fail = run_cli("validate", str(proj), "--strict")
             self.assertNotEqual(val_strict_fail.returncode, 0)
 
-            # 4. Freeze contracts cleanly (remove <...> placeholders & add STM32 + ESP pins)
+            # 4. Freeze the ESP32-S3 contracts and add an auxiliary UART pin.
             pinmap_path = proj / "contracts" / "pinmap.json"
             pinmap = json.loads(pinmap_path.read_text(encoding="utf-8"))
             pinmap["mcu"]["part"] = "ESP32-S3-WROOM-1-N8R8"
@@ -98,7 +98,7 @@ class FabLoomEndToEndTests(unittest.TestCase):
             pinmap["i2c_devices"][0]["part"] = "SHT40-AD1B-R2"
             pinmap["pins"].append(
                 {
-                    "mcu_pin": "PA9",
+                    "mcu_pin": "GPIO9",
                     "net": "AUX_UART_TX",
                     "direction": "OUTPUT",
                     "active_level": "HIGH",
@@ -133,8 +133,7 @@ class FabLoomEndToEndTests(unittest.TestCase):
 
             pins_h = (proj / "firmware" / "bsp" / "board_pins.h").read_text(encoding="utf-8")
             self.assertIn("#define PIN_LED_STATUS (1)", pins_h)
-            self.assertIn("#define PIN_AUX_UART_TX_PORT ('A')", pins_h)
-            self.assertIn("#define PIN_AUX_UART_TX_PIN (9)", pins_h)
+            self.assertIn("#define PIN_AUX_UART_TX (9)", pins_h)
             self.assertIn("#define I2C_ADDR_U2 (0x44)", pins_h)
             self.assertTrue((proj / "firmware" / "bsp" / "board_pins.py").is_file())
 

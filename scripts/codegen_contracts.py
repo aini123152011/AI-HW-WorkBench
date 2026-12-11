@@ -19,6 +19,7 @@ import json
 import re
 import sys
 from pathlib import Path
+from pprint import pformat
 from typing import Any
 
 NUMERIC_PIN_RE = re.compile(r"^(?:GPIO|GP|IO|D)?(\d+)$", re.IGNORECASE)
@@ -298,17 +299,41 @@ def render_mechanical_py(mech: dict[str, Any]) -> str:
         f"PCB_XY_CLEARANCE_MM = {float(enc.get('pcb_xy_clearance_mm', 0.4))!r}",
         f"PART_FIT_TOLERANCE_MM = {float(enc.get('part_fit_tolerance_mm', 0.3))!r}",
         "",
-        f"MOUNTING_HOLES = {json.dumps(mech.get('mounting_holes', []), indent=2, ensure_ascii=False)}",
+        f"MOUNTING_HOLES = {pformat(mech.get('mounting_holes', []), sort_dicts=False)}",
         "",
-        f"EDGE_FEATURES = {json.dumps(mech.get('edge_features', []), indent=2, ensure_ascii=False)}",
+        f"EDGE_FEATURES = {pformat(mech.get('edge_features', []), sort_dicts=False)}",
         "",
     ]
     return "\n".join(lines)
 
 
-def generate_all(project_dir: Path, check_only: bool = False, include_py_bsp: bool = False) -> int:
+def generate_all(
+    project_dir: Path, check_only: bool = False, include_py_bsp: bool = False, missing_only: bool = False
+) -> int:
     pinmap_path = project_dir / "contracts" / "pinmap.json"
     mech_path = project_dir / "contracts" / "mechanical.json"
+
+    targets = [
+        ("firmware/bsp/board_pins.h", pinmap_path, render_board_pins_h),
+        ("enclosure/mechanical_params.scad", mech_path, render_mechanical_scad),
+        ("enclosure/mechanical_params.py", mech_path, render_mechanical_py),
+    ]
+    if include_py_bsp:
+        targets.append(("firmware/bsp/board_pins.py", pinmap_path, render_board_pins_py))
+    if missing_only:
+        missing = []
+        for target in targets:
+            out_path = project_dir / target[0]
+            if out_path.exists() or out_path.is_symlink():
+                print(f"[KEEP]  {target[0]} (run 'fabloom codegen' to sync)")
+            else:
+                if not out_path.resolve().is_relative_to(project_dir.resolve()):
+                    print(f"ERROR: Cannot create {target[0]} outside the project ({out_path.resolve()})", file=sys.stderr)
+                    return 1
+                missing.append(target)
+        targets = missing
+        if not targets:
+            return 0
 
     if not pinmap_path.is_file() or not mech_path.is_file():
         print(
@@ -330,19 +355,11 @@ def generate_all(project_dir: Path, check_only: bool = False, include_py_bsp: bo
             print(f"  - {err}", file=sys.stderr)
         return 1
 
-    pinmap = json.loads(pinmap_path.read_text(encoding="utf-8"))
-    mech = json.loads(mech_path.read_text(encoding="utf-8"))
-
-    targets: list[tuple[Path, str]] = [
-        (project_dir / "firmware" / "bsp" / "board_pins.h", render_board_pins_h(pinmap)),
-        (project_dir / "enclosure" / "mechanical_params.scad", render_mechanical_scad(mech)),
-        (project_dir / "enclosure" / "mechanical_params.py", render_mechanical_py(mech)),
-    ]
-    if include_py_bsp:
-        targets.append((project_dir / "firmware" / "bsp" / "board_pins.py", render_board_pins_py(pinmap)))
+    contracts = {path: json.loads(path.read_text(encoding="utf-8")) for path in (pinmap_path, mech_path)}
+    outputs = [(project_dir / rel, render(contracts[src])) for rel, src, render in targets]
 
     drifted: list[Path] = []
-    for out_path, content in targets:
+    for out_path, content in outputs:
         rel = out_path.relative_to(project_dir)
         if check_only:
             if not out_path.is_file() or out_path.read_text(encoding="utf-8") != content:
@@ -352,7 +369,14 @@ def generate_all(project_dir: Path, check_only: bool = False, include_py_bsp: bo
                 print(f"[SYNC]  {rel}")
         else:
             out_path.parent.mkdir(parents=True, exist_ok=True)
-            out_path.write_text(content, encoding="utf-8")
+            try:
+                with out_path.open("x" if missing_only else "w", encoding="utf-8") as stream:
+                    stream.write(content)
+            except FileExistsError:
+                if not missing_only:
+                    raise
+                print(f"[KEEP]  {rel}")
+                continue
             print(f"[GEN]   {rel}")
 
     if check_only and drifted:
@@ -374,11 +398,13 @@ def main() -> int:
         default=".",
         help="Target hardware product project directory (default: current directory '.')",
     )
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
         "--check",
         action="store_true",
         help="Verify generated files match contracts/ without modifying disk (for CI / audit gates)",
     )
+    mode.add_argument("--missing-only", action="store_true", help="Initialize missing outputs only")
     parser.add_argument(
         "--python-bsp",
         action="store_true",
@@ -390,6 +416,7 @@ def main() -> int:
         Path(args.project_path).resolve(),
         check_only=args.check,
         include_py_bsp=args.python_bsp,
+        missing_only=args.missing_only,
     )
 
 

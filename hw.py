@@ -2,7 +2,7 @@
 """
 FabLoom — Unified cross-platform CLI entry point (`fabloom` / `fl` / `hw`).
 - Run with no arguments (`fabloom` or `python3 hw.py`) for an interactive guided menu.
-- Pass a subcommand (`init`, `new`, `validate`, `codegen`, `doctor`, `install`, `daemon`, `render`) for automation.
+- Pass a subcommand (see `--help`) for automation.
 Uses Python 3.9+ standard library only.
 """
 
@@ -21,6 +21,7 @@ PACKAGE_JSON = REPO_ROOT / "package.json"
 SCRIPT_CHECK_ENV = REPO_ROOT / "scripts" / "check_env.py"
 SCRIPT_VALIDATE = REPO_ROOT / "scripts" / "validate_contracts.py"
 SCRIPT_CODEGEN = REPO_ROOT / "scripts" / "codegen_contracts.py"
+SCRIPT_FABRICATION = REPO_ROOT / "scripts" / "fabrication.py"
 SCRIPT_INSTALL = REPO_ROOT / "install.py"
 SCRIPT_INIT = REPO_ROOT / "skills" / "hw-product-flow" / "scripts" / "init_hw_project.py"
 SCRIPT_DAEMON = REPO_ROOT / "skills" / "hw-product-flow" / "scripts" / "start_easyeda_daemon.py"
@@ -110,21 +111,10 @@ def _prompt_yn(label: str, default: bool = True) -> bool:
 
 
 def _print_mcp_hint() -> None:
+    mcp_cfg = json.loads((REPO_ROOT / "mcp.template.json").read_text(encoding="utf-8"))
     kicad_cli = shutil.which("kicad-cli")
-    kicad_bin = str(Path(kicad_cli).parent) if kicad_cli else "<PATH_TO_KICAD_BIN_DIR>"
-    mcp_cfg = {
-        "mcpServers": {
-            "jlcpcb": {
-                "command": "npx",
-                "args": ["-y", "@jlcpcb/mcp@latest"],
-            },
-            "kicad": {
-                "command": "node",
-                "args": ["<PATH_TO_KICAD_MCP_SERVER>/dist/index.js"],
-                "env": {"KICAD_PATH": kicad_bin},
-            },
-        }
-    }
+    if kicad_cli:
+        mcp_cfg["mcpServers"]["kicad"]["env"]["KICAD_PATH"] = str(Path(kicad_cli).parent)
     print("\n--- Suggested MCP config (merge into your AI client) ---")
     print(json.dumps(mcp_cfg, indent=2, ensure_ascii=False))
 
@@ -250,6 +240,12 @@ def interactive_menu() -> int:
 
 
 def main() -> int:
+    if "PYTHONIOENCODING" not in os.environ:
+        # Piped CLI output and child processes use the same encoding on Windows and Unix.
+        os.environ["PYTHONIOENCODING"] = "utf-8"
+        for stream in (sys.stdout, sys.stderr):
+            if not stream.isatty():
+                stream.reconfigure(encoding="utf-8")
     if len(sys.argv) == 1:
         return interactive_menu()
 
@@ -288,7 +284,18 @@ def main() -> int:
     p_gen.add_argument("--check", action="store_true", help="Verify generated files are in sync without modifying disk")
     p_gen.add_argument("--python-bsp", action="store_true", help="Also generate firmware/bsp/board_pins.py")
 
-    sub.add_parser("doctor", help="Check local environment tools (Git, Node, Ngspice, KiCad, EasyEDA, CAD, Firmware)")
+    p_capture = sub.add_parser("capture", help="Capture a versioned KiCad fabrication evidence set")
+    p_capture.add_argument("project_path", nargs="?", default=".")
+    p_capture.add_argument("--board", required=True, help="Project-relative path to the .kicad_pcb")
+
+    p_verify = sub.add_parser("verify", help="Check a captured fabrication handoff without updating it")
+    p_verify.add_argument("project_path", nargs="?", default=".")
+    p_verify.add_argument("--stage", choices=["fabrication"], default="fabrication")
+    p_verify.add_argument("--json", action="store_true", help="Return per-check status and measurements")
+
+    p_doctor = sub.add_parser("doctor", help="Check local environment tools (Git, Node, Ngspice, KiCad, EasyEDA, CAD, Firmware)")
+    p_doctor.add_argument("--workflow", choices=("contracts", "fabrication", "render", "enclosure"),
+                          help="Check prerequisites for one workflow and return 1 when they are missing")
 
     p_inst = sub.add_parser("install", help="Install FabLoom skills (and optional external skills)")
     p_inst.add_argument("--mode", choices=["global", "project"], default="global")
@@ -296,6 +303,7 @@ def main() -> int:
     p_inst.add_argument("--include-external", action="store_true")
     p_inst.add_argument("--link", action="store_true")
     p_inst.add_argument("--dry-run", action="store_true")
+    p_inst.add_argument("--update", action="store_true", help="Update project templates against their recorded installation digests")
 
     p_daemon = sub.add_parser("daemon", help="Ensure easyeda daemon is running and check live health")
     p_daemon.add_argument("--exe", default="", help="Explicit path to easyeda CLI binary")
@@ -307,7 +315,7 @@ def main() -> int:
     p_render.add_argument("out_png")
     p_render.add_argument("--scale", type=float, default=1.4)
     p_render.add_argument("--report-json", default="", help="Optional path to save JSON overlap audit report")
-    p_render.add_argument("--strict", action="store_true", help="Exit non-zero if any silkscreen or courtyard overlap exists")
+    p_render.add_argument("--strict", action="store_true", help="Exit 1 for overlaps or 2 for incomplete audit data")
 
     args = parser.parse_args()
 
@@ -342,7 +350,13 @@ def main() -> int:
             cmd.append("--python-bsp")
         return _run_py(SCRIPT_CODEGEN, cmd)
     if args.command == "doctor":
-        return _run_py(SCRIPT_CHECK_ENV, [])
+        cmd = ["--workflow", args.workflow] if args.workflow else []
+        python_exe = _find_python_with_module("PIL") if args.workflow == "render" else None
+        return _run_py(SCRIPT_CHECK_ENV, cmd, python_exe=python_exe)
+    if args.command == "capture":
+        return _run_py(SCRIPT_FABRICATION, ["capture", args.project_path, "--board", args.board])
+    if args.command == "verify":
+        return _run_py(SCRIPT_FABRICATION, ["verify", args.project_path] + (["--json"] if args.json else []))
     if args.command == "install":
         cmd = ["--mode", args.mode]
         if args.target:
@@ -353,6 +367,8 @@ def main() -> int:
             cmd.append("--link")
         if args.dry_run:
             cmd.append("--dry-run")
+        if args.update:
+            cmd.append("--update")
         return _run_py(SCRIPT_INSTALL, cmd)
     if args.command == "daemon":
         cmd = ["--port", str(args.port)]

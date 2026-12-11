@@ -4,6 +4,10 @@ Cross-platform (Windows / macOS / Linux) environment readiness checker for FabLo
 Uses Python standard library only; zero hardcoded paths.
 """
 
+from __future__ import annotations
+
+import argparse
+import io
 import os
 import shutil
 import subprocess
@@ -26,7 +30,7 @@ def check_tool(label: str, commands: list[str], hint: str, env_var: str = "") ->
     return None
 
 
-def check_python_module(label: str, module_name: str, hint: str) -> None:
+def check_python_module(label: str, module_name: str, hint: str, probe: str = "", timeout: int = 5) -> bool:
     candidates: list[str] = []
     hw_py = os.environ.get("HW_PYTHON", "")
     if hw_py and Path(hw_py).is_file():
@@ -54,21 +58,94 @@ def check_python_module(label: str, module_name: str, hint: str) -> None:
         seen.add(norm)
         try:
             res = subprocess.run(
-                [py, "-c", f"import {module_name}; print('MOD_OK')"],
+                [py, "-c", f"{probe or 'import ' + module_name}\nprint('MOD_OK')"],
                 capture_output=True,
                 text=True,
-                timeout=5,
+                timeout=timeout,
             )
             if res.returncode == 0 and "MOD_OK" in res.stdout:
                 print(f"[OK]   {label:<18} -> {py} ({module_name} available)")
-                return
-        except Exception:
-            pass
+                return True
+        except (OSError, subprocess.SubprocessError, UnicodeError):
+            continue
 
-    print(f"[MISS] {label:<18} -> {hint}")
+    if hint:
+        print(f"[MISS] {label:<18} -> {hint}")
+    return False
+
+
+def tool_version(exe: str, flag: str) -> str:
+    result = subprocess.run([exe, flag], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            text=True, errors="replace", timeout=10, check=True)
+    return result.stdout.strip()
+
+
+def workflow_ready(workflow: str) -> bool:
+    print(f"=== FabLoom Environment Readiness Check ({workflow}) ===")
+    if sys.version_info < (3, 9):
+        print(f"[MISS] Python 3.9+ -> found {sys.version.split()[0]} at {sys.executable}")
+        return False
+    print(f"[OK]   Python {sys.version.split()[0]} -> {sys.executable}")
+    if workflow == "contracts":
+        return True
+    if workflow == "fabrication":
+        cli = shutil.which("kicad-cli")
+        if not cli:
+            print("[MISS] KiCad 10 -> add the KiCad 10 bin directory to PATH for capture")
+            return False
+        try:
+            version = tool_version(cli, "version")
+        except (OSError, subprocess.SubprocessError) as exc:
+            print(f"[MISS] KiCad 10 -> could not read version from {cli} ({exc})")
+            return False
+        if not version.startswith("10."):
+            print(f"[MISS] KiCad 10 -> {cli} reports {version!r}. Capture requires KiCad 10.x")
+            return False
+        print(f"[OK]   KiCad {version} -> {cli}")
+        return True
+    if workflow == "render":
+        # The dispatcher runs this check under the same interpreter as the renderer.
+        try:
+            from PIL import Image, ImageDraw, ImageFont
+
+            canvas = Image.new("RGB", (16, 16))
+            ImageDraw.Draw(canvas).text((0, 0), "A", font=ImageFont.load_default())
+            canvas.save(io.BytesIO(), format="PNG")
+        except (ImportError, OSError, ValueError, RuntimeError) as exc:
+            print(f"[MISS] Pillow -> {exc}. Install Pillow for this interpreter or set HW_PYTHON")
+            return False
+        print("[OK]   Pillow -> text drawing and PNG encoding available")
+        return True
+    if workflow == "enclosure":
+        for command in ("openscad", "freecadcmd", "FreeCADCmd"):
+            exe = shutil.which(command)
+            if not exe:
+                continue
+            try:
+                version = tool_version(exe, "--version")
+            except (OSError, subprocess.SubprocessError) as exc:
+                print(f"[MISS] {command} -> {exe} failed its version check ({exc})")
+                continue
+            print(f"[OK]   Enclosure CAD -> {exe} {version}")
+            return True
+        if check_python_module("CadQuery", "cadquery", "", "from cadquery import Workplane", timeout=20):
+            return True
+        if check_python_module("FreeCAD", "FreeCAD", "", "from FreeCAD import Vector\nimport Part", timeout=20):
+            return True
+        print("[MISS] Enclosure CAD -> install OpenSCAD, FreeCAD or CadQuery, or set HW_PYTHON to a CAD interpreter")
+        return False
+    raise ValueError(f"Unknown workflow {workflow!r}")
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description="Check local FabLoom runtime dependencies")
+    parser.add_argument("--workflow", choices=("contracts", "fabrication", "render", "enclosure"),
+                        help="Check only the selected workflow and return 1 when its prerequisites are missing")
+    args = parser.parse_args()
+    if args.workflow:
+        ready = workflow_ready(args.workflow)
+        print(f"[{'READY' if ready else 'MISSING'}] {args.workflow}")
+        return 0 if ready else 1
     print("=== FabLoom Environment Readiness Check ===")
     print("\n-- Core Runtime --")
     check_tool("Git", ["git"], "Required for --include-external git skills")

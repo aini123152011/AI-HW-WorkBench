@@ -14,6 +14,7 @@ Example:
 from __future__ import annotations
 
 import argparse
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -47,13 +48,21 @@ sdkconfig.old
 """
 
 
-def _write_from_template(tpl: Path, dst: Path, project_name: str) -> None:
-    if not dst.exists() and tpl.is_file():
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        dst.write_text(
-            tpl.read_text(encoding="utf-8").replace("<Project Name>", project_name),
-            encoding="utf-8",
-        )
+def _require_local_destination(project: Path, dst: Path) -> None:
+    resolved = dst.resolve()
+    if not resolved.is_relative_to(project):
+        raise ValueError(f"Cannot create {dst.relative_to(project)} outside the project (resolves to {resolved})")
+
+
+def _write_missing_text(project: Path, dst: Path, content: str) -> None:
+    if os.path.lexists(dst):
+        return
+    _require_local_destination(project, dst)
+    try:
+        with dst.open("x", encoding="utf-8") as stream:
+            stream.write(content)
+    except FileExistsError:
+        pass
 
 
 def main() -> int:
@@ -79,8 +88,7 @@ def main() -> int:
     repo_root = skill_dir.parent.parent
     tpl_dir = skill_dir / "templates"
 
-    project_dir.mkdir(parents=True, exist_ok=True)
-    for sub in (
+    directories = (
         "contracts",
         "datasheets",
         "hardware/eda",
@@ -97,24 +105,38 @@ def main() -> int:
         "software/tests",
         "audit",
         "production",
-    ):
-        (project_dir / sub).mkdir(parents=True, exist_ok=True)
-
-    gitignore_path = project_dir / ".gitignore"
-    if not gitignore_path.exists():
-        gitignore_path.write_text(PROJECT_GITIGNORE, encoding="utf-8")
-
-    _write_from_template(tpl_dir / "spec.template.md", project_dir / "spec.md", project_name)
-    _write_from_template(tpl_dir / "pinmap.template.json", project_dir / "contracts" / "pinmap.json", project_name)
-    _write_from_template(tpl_dir / "mechanical.template.json", project_dir / "contracts" / "mechanical.json", project_name)
-    _write_from_template(tpl_dir / "protocol.template.md", project_dir / "contracts" / "protocol.md", project_name)
-    _write_from_template(tpl_dir / "audit_report.template.md", project_dir / "audit" / "audit_report_template.md", project_name)
-    _write_from_template(tpl_dir / "lessons.template.md", project_dir / "audit" / "lessons.md", project_name)
+    )
+    templates = (
+        ("spec.template.md", "spec.md"),
+        ("pinmap.template.json", "contracts/pinmap.json"),
+        ("mechanical.template.json", "contracts/mechanical.json"),
+        ("protocol.template.md", "contracts/protocol.md"),
+        ("audit_report.template.md", "audit/audit_report_template.md"),
+        ("lessons.template.md", "audit/lessons.md"),
+    )
+    try:
+        project_dir.mkdir(parents=True, exist_ok=True)
+        for sub in directories:
+            directory = project_dir / sub
+            if not directory.is_dir():
+                _require_local_destination(project_dir, directory)
+                directory.mkdir(parents=True, exist_ok=True)
+        _write_missing_text(project_dir, project_dir / ".gitignore", PROJECT_GITIGNORE)
+        for name, destination in templates:
+            template = tpl_dir / name
+            if template.is_file():
+                content = template.read_text(encoding="utf-8").replace("<Project Name>", project_name)
+                _write_missing_text(project_dir, project_dir / destination, content)
+    except (OSError, RuntimeError, ValueError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
 
     # Generate initial contract-derived BSP & mechanical parameter headers
     codegen_script = repo_root / "scripts" / "codegen_contracts.py"
     if codegen_script.is_file():
-        subprocess.run([sys.executable, str(codegen_script), str(project_dir)], check=True)
+        result = subprocess.run([sys.executable, str(codegen_script), str(project_dir), "--missing-only"])
+        if result.returncode:
+            return result.returncode
 
     if args.embed_skill:
         installer = repo_root / "install.py"
@@ -122,7 +144,9 @@ def main() -> int:
             inst_cmd = [sys.executable, str(installer), "--mode", "project", "--target", str(project_dir)]
             if args.include_external:
                 inst_cmd.append("--include-external")
-            subprocess.run(inst_cmd, check=True)
+            result = subprocess.run(inst_cmd)
+            if result.returncode:
+                return result.returncode
 
     print(f"[OK] Initialized full-stack hardware project '{project_name}' at: {project_dir}")
     print("     Structure: spec.md, contracts/, datasheets/, hardware/(eda,sim), enclosure/, firmware/, software/, audit/, production/")

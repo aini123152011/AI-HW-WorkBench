@@ -64,9 +64,12 @@ Run `fabloom validate --strict` and `fabloom codegen --check` first, then spawn 
 Resolve any `FAIL` or unacceptable `CONDITIONS` before export.
 
 ## Stage 5: Manufacturing Export & Cross-Discipline Handoff
-1. Export into `production/`: Gerber ZIP, BOM CSV (LCSC C-numbers), CPL CSV, and **3D PCB STEP (`production/pcb_3d.step`)** for `hw-enclosure-cad`.
-2. Update `contracts/mechanical.json` & `contracts/pinmap.json` if any pin or dimension moved during layout, run **`fabloom validate --strict && fabloom codegen`**, then hand off to `hw-enclosure-cad`, `hw-firmware-bringup`, and `hw-companion-app`.
-3. **GATE 3 — STOP & CONFIRM** before ordering fab/PCBA.
+
+1. Reconcile intended pin and dimension changes with `contracts/pinmap.json` and `contracts/mechanical.json`. Run `fabloom validate --strict`, `fabloom codegen`, and `fabloom codegen --check` in the product root. Include `--python-bsp` in the last two commands for products that ship the Python BSP.
+2. For a KiCad 10 assembly board, save the PCB, same-stem root schematic and project together. Run `fabloom doctor --workflow fabrication`, then `fabloom capture --board hardware/eda/board.kicad_pcb` with the actual project-relative board path. Read `audit/fabrication/latest.json` for the capture ID. Open `schematic.pdf`, `top.svg`, `bottom.svg` and `board.step` from that capture. Check native ERC/DRC, model completeness, connector position and assembly clearance. For EasyEDA, save and reload the design, run its native ERC/DRC, review its exports and use `fabloom render --strict` with the PCB dump, silk JSON and output PNG.
+3. For the KiCad capture, run `fabloom verify --stage fabrication --json`. The first check can report a missing engineering review. Record the capture ID, reviewer, decision (`approved` or `hold`) and supporting notes in `audit/fabrication-review.json`, then rerun `verify`. Resolve missing, stale or out-of-tolerance items and review a new capture after design changes. Verification can run on a Python-only machine with the current product sources, contracts, generated files and capture package.
+4. Prepare `production/` from the reviewed revision. Include the Gerbers and drills, BOM with approved purchasing part numbers, placement CSV and `production/pcb_3d.step`. Check the fabricator's and assembler's layer, side, rotation and BOM conventions. Hand the STEP to `hw-enclosure-cad`, the updated pins to `hw-firmware-bringup`, and the applicable protocol to `hw-companion-app`.
+5. **GATE 3 — STOP & CONFIRM** before ordering fab/PCBA.
 
 ## Stage 6: Lessons Capture (Continuous Learning)
 - After every fab, SMT, enclosure test-fit, or bring-up discovery, append the same-day entry (`Date | Discipline | Failure | Root Cause | Permanent Rule`) to `audit/lessons.md`. Promote cross-project lessons into `AGENTS.md`.

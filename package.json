@@ -18,6 +18,8 @@
     "README.md",
     "assets/",
     "bin/",
+    "docs/",
+    "examples/",
     "hw.py",
     "install.py",
     "mcp.template.json",

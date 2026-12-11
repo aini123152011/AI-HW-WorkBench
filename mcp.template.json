@@ -2,8 +2,8 @@
   "mcpServers": {
     "jlcpcb": {
       "command": "npx",
-      "args": ["-y", "@jlcpcb/mcp@latest"],
-      "description": "Search JLCPCB/LCSC official parts library (Basic/Extended, live stock, pricing, datasheet URLs)"
+      "args": ["-y", "@jlcpcb/mcp@0.5.0"],
+      "description": "Search the JLCPCB/LCSC parts catalog using the community MCP from l3wi/jlc-cli."
     },
     "kicad": {
       "command": "node",
