@@ -22,7 +22,7 @@
 | --- | --- | --- | --- |
 | **Git** | 任意现代版本 | 拉取上游 Skills 与 MCP 仓库 | https://git-scm.com/ |
 | **Node.js**（含 `npx`） | `20+` | 运行 `@jlcpcb/mcp`、`KiCAD-MCP-Server` 与 `easyeda-api` | https://nodejs.org/ |
-| **Python 3** + **Pillow** | `3.10+` | 运行安装/脚手架脚本与 PCB 视觉审计渲染器 | https://www.python.org/，安装依赖：`pip install pillow` |
+| **Python 3** + **Pillow** | `3.10+` | 运行 `hw.py` 统一 CLI 与 PCB 视觉审计渲染器 | https://www.python.org/，安装依赖：`pip install pillow` |
 
 ### 2. EDA 软件与必备插件（二选一或同时安装）
 
@@ -35,7 +35,7 @@
 
 #### 路线 B：KiCad 10
 1. **主软件**：安装 [KiCad 10](https://www.kicad.org/download/)，并将 `kicad-cli` 所在 `bin` 目录加入系统 `PATH`。
-2. **开启 IPC API**：打开 KiCad → **「首选项 → API」** → 勾选启用 API 服务。
+2. **开启 IPC API**：打开 KiCad → **「设置 → 偏好设置 → 插件 → 启用 KiCad API」**（英文界面：`Preferences → Preferences… → Plugins → Enable KiCad API`；macOS：`KiCad → Settings… → Plugins → Enable KiCad API`）。
 3. **推荐打板插件（可选）**：打开 KiCad **「插件与内容管理器（PCM）」**，搜索安装 **Fabrication Toolkit**（一键导出嘉立创格式 Gerber / BOM / CPL）。
 4. **KiCad MCP Server（本地编译一次）**：
    ```bash
@@ -54,7 +54,7 @@
 - **MCP Server**：
   - `@jlcpcb/mcp`：嘉立创/LCSC 实时查库与数据手册（通过 `npx -y @jlcpcb/mcp@latest` 自动运行，免安装）
   - `KiCAD-MCP-Server`：KiCad 10 原理图/PCB/DRC 控制（按上方步骤本地构建）
-- **外部 Skills（可由 `install.py --include-external` 一键自动拉齐）**：
+- **外部 Skills（可由 `python3 hw.py install --include-external` 一键自动拉齐）**：
   - `kicad-happy`（11 技能：`kicad` / `emc` / `spice` / `bom` / `datasheets` / `lcsc` / `digikey` / `mouser` / `element14` / `jlcpcb` / `pcbway`）
   - `pcb-layout-design`（PCB 布局布线与投板评审规范）
   - `easyeda-api`（嘉立创 EDA 官方 API 文档与 WebSocket 桥接，自动执行 `npm install --omit=dev`）
@@ -62,42 +62,46 @@
 
 ---
 
-## 三、快速上手（Windows / macOS / Linux 通用 3 步跑通）
+## 三、快速上手（统一入口 `hw.py`）
 
 > 以下示例使用 `python3`（Windows 上若命令名为 `python` 或 `py`，直接替换即可）。
 
-### 第 1 步：检查本机依赖环境
+### 交互式引导（推荐人类使用，无需记参数）
 ```bash
-python3 scripts/check_env.py
+python3 hw.py
 ```
-通过 `PATH` 与环境变量（`NGSPICE_PATH`、`EASYEDA_AGENT_EXE`、`HW_PYTHON`）检测各项工具是否就绪。
+运行后弹出交互菜单，按提示选择即可完成：
+- `[1]` 环境自检（`doctor`）
+- `[2]` 安装 Skills 并输出 MCP 配置参考（`install`）
+- `[3]` 创建新硬件项目（`new` — 仅需输入路径、项目名与是否嵌入技能，产品细节在项目内直接与 AI 讨论）
+- `[4]` 启动/检查 EasyEDA 守护进程（`daemon`）
 
-### 第 2 步：安装 Skills（二选一）
-
-#### 方式 1：本机多 Agent 全局安装（推荐）
+### 非交互子命令（适合自动化脚本与 AI Agent 调用）
 ```bash
-# 先预览将安装的内容（不修改文件）
-python3 install.py --mode global --include-external --dry-run
+# 1. 环境自检
+python3 hw.py doctor
 
-# 正式安装：本仓库 hw-product-flow + 上游 pcb-layout-design + kicad-happy(11技能) + easyeda-api
-python3 install.py --mode global --include-external
+# 2. 全局安装本仓库 hw-product-flow + 全部外部技能（加 --dry-run 可先预览，加 --link 可软链自有技能）
+python3 hw.py install --mode global --include-external
+
+# 3. 新建标准 6 目录硬件项目（加 --embed-skill 随身携带 AGENTS.md / CLAUDE.md / hw-product-flow）
+python3 hw.py new ./my_sensor_v1 --name "My Sensor Node" --embed-skill
+
+# 4. 启动/检查 EasyEDA daemon
+python3 hw.py daemon
+
+# 5. 渲染 EasyEDA PCB 视觉审计图
+python3 hw.py render eda/pcb_dump.json eda/pcb_silks.json audit/pcb_visual.png
 ```
-*(若仅安装本仓库自有 `hw-product-flow`，省略 `--include-external` 即可；加 `--link` 可对自有技能使用软链接。)*
 
-#### 方式 2：项目级随身携带（团队协作零全局污染）
-```bash
-# 初始化新产品 6 目录，并随身嵌入 AGENTS.md、CLAUDE.md、.mcp.template.json 与 hw-product-flow
-python3 skills/hw-product-flow/scripts/init_hw_project.py ./my_sensor_v1 --name "My Sensor Node" --embed-skill
-```
-
-### 第 3 步：配置 MCP（按需）
-将 [mcp.template.json](./mcp.template.json) 合并到你所用 AI 客户端的 MCP 配置中；如使用 KiCad 路线，将 `<PATH_TO_KICAD_MCP_SERVER>` 与 `<PATH_TO_KICAD_BIN_DIR>` 替换为本机实际路径（`@jlcpcb/mcp` 无需改路径）。
+### 配置 MCP（按需）
+将 [mcp.template.json](./mcp.template.json)（或 `hw.py` 安装向导输出的 JSON）合并到你所用 AI 客户端的 MCP 配置中；如使用 KiCad 路线，将 `<PATH_TO_KICAD_MCP_SERVER>` 与 `<PATH_TO_KICAD_BIN_DIR>` 替换为本机实际路径（`@jlcpcb/mcp` 无需改路径）。
 
 ---
 
 ## 四、一句话启动新产品
 
-在任意已加载 `hw-product-flow` 的 AI Agent 中输入：
+用 AI Agent 打开新建好的项目目录后，直接输入：
 
 > 「使用 `hw-product-flow` 启动新硬件项目：我想做一款 Type-C 供电的 ESP32-S3 温湿度监控板，目标尺寸 ≤50×35mm，四角 M2.5 安装孔，使用嘉立创 EDA + 经济型 SMT（阻容 0603 基础库），请先完成阶段 1 方案与 BOM 选型并等我确认。」
 
@@ -107,11 +111,12 @@ python3 skills/hw-product-flow/scripts/init_hw_project.py ./my_sensor_v1 --name 
 ai-hw-workbench/
 ├── README.md
 ├── AGENTS.md                            # 通用硬件设计红线（6 条硬规范）
+├── hw.py                                # 跨平台统一 CLI 入口（交互式菜单 + 子命令双模式）
 ├── mcp.template.json                    # 标准 MCP 声明模板（零本机硬编码路径）
 ├── skills.manifest.json                 # 声明式外部 Skills / MCP / 软件依赖清单
-├── install.py                           # 跨平台一键安装器（支持 --include-external / --link / --dry-run）
+├── install.py                           # 跨平台安装核心模块
 ├── scripts/
-│   └── check_env.py                     # 跨平台依赖自检脚本
+│   └── check_env.py                     # 跨平台依赖自检模块
 └── skills/
     └── hw-product-flow/
         ├── SKILL.md                     # 6 阶段 SOP + 多 Agent 单写多读协议 + 独立盲审指令

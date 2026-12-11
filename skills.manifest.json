@@ -62,7 +62,7 @@
   "software": [
     {
       "name": "KiCad",
-      "recommended": "10.x (enable Preferences -> API)",
+      "recommended": "10.x (设置 -> 偏好设置 -> 插件 -> 启用 KiCad API / Preferences -> Plugins -> Enable KiCad API)",
       "url": "https://www.kicad.org/download/"
     },
     {

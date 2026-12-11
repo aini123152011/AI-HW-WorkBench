@@ -123,6 +123,6 @@ An agent-agnostic, end-to-end hardware product engineering workflow for **KiCad 
 - **Editor overlay vs real silkscreen**: White net/pad text (`+5V`, `GND`, `1`, `2`) in EasyEDA's editor is non-printing; only the yellow silkscreen layer prints on the physical PCB.
 
 ### KiCad 10 (`KiCAD-MCP-Server`)
-- Enable `Preferences → API` in KiCad 10 and ensure the IPC socket is active.
+- Enable **设置 → 偏好设置 → 插件 → 启用 KiCad API** (`Preferences → Preferences… → Plugins → Enable KiCad API`) in KiCad 10 and ensure the IPC socket is active.
 - If `batch_connect` errors with `connections: null`, call `connect_to_net` per pin.
 - Run `kicad-happy` (`kicad` + `emc --spice-enhanced` + `spice` + `bom`) before final Gerber/BOM/CPL export.
