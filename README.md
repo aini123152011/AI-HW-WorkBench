@@ -37,34 +37,11 @@
 
 ## 🧭 全链路架构：3 份契约 + 4 条并行产线
 
-```mermaid
-flowchart TB
-    S0["Stage 0 · 联合需求收敛与契约冻结\nspec.md + 原厂 PDF Datasheets + LCSC 基础库选型"]
+<div align="center">
 
-    subgraph Contracts ["三大跨学科唯一真相源 (contracts/)"]
-        direction LR
-        C1["pinmap.json\nMCU 引脚 · 电平 · I2C · ADC"]
-        C2["mechanical.json\n板框 · 孔位 · 接口开口 · 限高"]
-        C3["protocol.md\n帧格式 · 指令集 · 错误码 · Mock"]
-    end
+<img src="./assets/architecture.svg" alt="FabLoom 全链路架构：3 份唯一契约驱动 4 条正交并行产线" width="100%" />
 
-    Gate1{"fabloom validate --strict\n& fabloom codegen"}
-
-    subgraph Lanes ["四端正交并行研发 (4 Orthogonal Skills)"]
-        direction LR
-        L1["1. hw-product-flow\n原理图 & Ngspice 预仿真\nPCB 布局 · 散热铺铜 · 视觉红线\n5 大专项独立只读盲审"]
-        L2["2. hw-enclosure-cad\n读取 mechanical_params\nCadQuery / OpenSCAD 参数建模\n水密网格 & 3D 零干涉审计"]
-        L3["3. hw-firmware-bringup\n读取生成版 board_pins.h\nBSP -> Drivers -> App 分层\n限流上电 & selftest 点亮 SOP"]
-        L4["4. hw-companion-app\n严格对齐 protocol.md\n硬件 Mock 模拟器 & 故障注入\n内置产测自检诊断面板"]
-    end
-
-    Deliver["回板合流验收 & 生产交付 (production/ + audit/lessons.md)\nGerber · BOM · CPL · PCB 3D STEP · 外壳 STL/STEP · 软硬联调 · 当日教训沉淀"]
-
-    S0 --> Contracts --> Gate1
-    Gate1 --> L1 & L2 & L3 & L4
-    L1 -- "导出 pcb_3d.step" --> L2
-    L1 & L2 & L3 & L4 --> Deliver
-```
+</div>
 
 ---
 
